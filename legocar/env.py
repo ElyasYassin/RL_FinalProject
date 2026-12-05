@@ -85,7 +85,11 @@ class LegoCarEnv(gym.Env):
         p = self.params
         origin, th = self._lidar_origin()
         world = th + p.lidar_yaw + self._raw_offsets
-        r = raycast(origin, world, self._segs, p.lidar_max_range)
+        # Ranges beyond obs_max_range are clipped by bin_scan, so only walls within
+        # obs_max_range plus a margin (well over 5 sigma of the largest noise) matter.
+        # Misses then read cast_range instead of 12 m; the binned scan is unchanged.
+        cast_range = min(p.lidar_max_range, self.obs_max_range + 0.5)
+        r = raycast(origin, world, self._segs, cast_range)
         if p.lidar_noise_scale > 0:
             r = r + self.np_random.normal(0.0, 1.0, r.shape) * p.lidar_sigma(r)
         r = np.where(r < p.lidar_min_range, 0.0, r)          # too close reads invalid, as on the sensor
