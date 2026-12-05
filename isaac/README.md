@@ -43,7 +43,19 @@ set ISAACSIM_ROOT=D:\path\to\isaacsim
 ```
 
 Isaac Sim's own Python already has numpy, Pillow and imageio. Making the video also
-needs `ffmpeg` on the PATH.
+needs `ffmpeg` on the PATH. Running a trained policy (`--controller policy`) also needs
+`onnxruntime` in Isaac's Python (`isaac\run.bat -m pip install onnxruntime`).
+
+**pip install (Isaac Sim 6.x).** Point `ISAACSIM_PYTHON` at the venv's Python instead:
+
+```
+set ISAACSIM_PYTHON=%USERPROFILE%\isaacsim\env_isaacsim\Scripts\python.exe
+```
+
+Checked on Isaac Sim 6.2.0 (pip, Python 3.12, RTX 3090, driver 610.88): the scripts run
+unchanged, because 6.2 still loads the 5.x core APIs from `extsDeprecated`. FTG on train
+seed 7 finishes in 34.80 s, the same as on 5.1, with a 16 / 32 mm path difference from
+the 2D sim (5.1: 15 / 36 mm).
 
 ### Drive a course
 
@@ -60,9 +72,13 @@ run is slower while shaders compile.
 | Option | Default | Meaning |
 |---|---|---|
 | `--seed` | 7 | which random course |
-| `--course` | train | `train`, `narrow` or `empty` |
-| `--controller` | pursuit | `pursuit` (follows a planned path) or `ftg` (Follow-the-Gap, lidar only) |
+| `--course` | train | `train`, `narrow`, `empty`, or the real-car layouts `real_a`, `real_b` |
+| `--controller` | pursuit | `pursuit` (follows a planned path), `ftg` (Follow-the-Gap, lidar only) or `policy` |
+| `--policy` | | ONNX file for `--controller policy`, e.g. `policies/ppo_all_seed0_nospeed.onnx` |
+| `--trial` | -1 | -1 starts on the centerline; k ≥ 0 adds the training env's start-pose noise, seeded by k |
 | `--no-render` | off | physics only, no images; about 30 s |
+| `--gui` | off | open the Isaac Sim window and drive in real time with a chase camera; no files |
+| `--plain` | off | no furnished room around the course (renders and `--gui` add it by default) |
 | `--seconds` | 60 | time limit |
 | `--fps`, `--width`, `--height` | 15, 1280, 720 | video settings |
 
@@ -73,6 +89,39 @@ Results go to `isaac/out/<course>_<seed>_<controller>/`:
 - `overview.png`: the whole course from above, with the driven path in blue
 - `log.json`: result, time, speed, and path difference vs. the 2D simulator
 - `traj.npz`: trajectories from Isaac and from the 2D simulator, plus the course geometry
+
+### Lab room (renders and `--gui`)
+
+Rendered runs put the course in a furnished lab (`isaac/room.py`), sized to the course
+with walls 2.2 m beyond it: the same tile floor, painted block walls with a cove base, a
+drop ceiling with LED panels (area lights), windows with blinds over a unit ventilator,
+a whiteboard with the project's notes, a door with exit sign, extinguisher and clock,
+tables with chairs and a laptop, wire shelving with parts bins and boxes, bins, and spare
+foam boards. Furniture is only placed where it stays clear of the course. On `real_a` and
+`real_b` the walls are the build sheet's 0.508 m boards, with joints every 0.762 m and
+blue painter's tape at the base.
+
+The room is visual only: none of it has a collider (the builder asserts this), so the
+PhysX lidar rays and the car's physics are the same as without it, and physics-only runs
+(`--no-render`) skip it. The room's walls and ceiling don't cast shadows, and in room
+mode the key light is softened and moved overhead. Extra stills: `room_sw.png`,
+`room_ne.png` (corners at eye height) and `room_start.png`. `--plain` gives the old look.
+
+### Trained policies
+
+`--controller policy` runs an exported ONNX policy through `legocar/deploy.py`, the same
+code the Pi uses: Isaac's 180 lidar rays are handed over as STL-19P degrees, then
+`ObsBuilder` → `OnnxPolicy` → `to_command`. For with-speed policies the observed speed is
+the chassis's forward velocity from PhysX, like a wheel encoder would give.
+
+```
+isaac\run.bat isaac\drive_demo.py --course real_a --controller policy --policy policies/ppo_all_seed0_nospeed.onnx --gui
+isaac\run.bat isaac\eval_isaac.py --policies policies/*.onnx --courses real_a real_b --trials 5
+```
+
+`eval_isaac.py` runs FTG and every policy on each course for k = 0 … trials−1 (same start
+pose for every controller in a trial), physics only, and writes `results/isaac_eval.csv`
+and `results/isaac_summary.csv`. About 30 s per run.
 
 ### Open the scene in the Isaac Sim app
 
