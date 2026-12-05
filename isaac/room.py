@@ -463,8 +463,10 @@ class Builder:
 
 
 # ------------------------------------------------------------------ the room
-def build_room(path: str, course, seed: int = 0) -> dict:
-    """Write room.usd (visual only) around `course`. Returns the room's bounds and prim paths."""
+def build_room(path: str, course, seed: int = 0, floor_tex: str = "./textures/vct_tile.png",
+               floor_roughness: float = 0.35) -> dict:
+    """Write room.usd (visual only) around `course`. Returns the room's bounds and prim paths.
+    floor_tex / floor_roughness must match the track's floor (floors.ensure_floor) so they line up."""
     stage = Usd.Stage.CreateNew(path)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
@@ -483,7 +485,7 @@ def build_room(path: str, course, seed: int = 0) -> dict:
     make_exit_texture(os.path.join(tex_dir, "room_exit.png"))
 
     b = Builder(stage, root, course, rng)
-    b.m["floor"] = preview_material(stage, f"{root}/Looks/vct", (0.7, 0.7, 0.7), roughness=0.35, texture="./textures/vct_tile.png")
+    b.m["floor"] = preview_material(stage, f"{root}/Looks/floor", (0.7, 0.7, 0.7), roughness=floor_roughness, texture=floor_tex)
     b.m["cmu"] = preview_material(stage, f"{root}/Looks/cmu", (0.9, 0.9, 0.9), roughness=0.85, texture="./textures/room_cmu.png")
     b.m["whiteboard"] = b.tex_mat("whiteboard", "./textures/room_whiteboard.png", roughness=0.12)
     b.m["screen"] = b.tex_mat("screen", "./textures/room_screen.png", emissive=True, roughness=0.2)

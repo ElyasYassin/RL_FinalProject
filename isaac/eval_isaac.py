@@ -5,7 +5,8 @@
 Each (controller, course, trial) is one drive_demo.py process with --no-render --trial k,
 so trial k starts from the same perturbed pose for every controller. Writes the per-run
 rows and a per-(controller, course) summary to results/isaac_eval.csv and
-results/isaac_summary.csv. About 30 s per run, mostly Isaac startup.
+results/isaac_summary.csv (with --movers N: results/isaac_*_movers<N>_v<speed>.csv, plus a
+hit_mover column). About 30 s per run, mostly Isaac startup.
 """
 
 from __future__ import annotations
@@ -29,10 +30,13 @@ def main():
     ap.add_argument("--courses", nargs="+", default=["real_a", "real_b"])
     ap.add_argument("--trials", type=int, default=5)
     ap.add_argument("--no-ftg", action="store_true")
+    ap.add_argument("--movers", type=int, default=0, help="moving carts per course (drive_demo.py --movers)")
+    ap.add_argument("--mover-speed", type=float, default=0.15)
     ap.add_argument("--out", default=str(HERE / "out" / "eval"))
     ap.add_argument("--results", default=str(ROOT / "results"))
     a = ap.parse_args()
 
+    suffix = f"_movers{a.movers}_v{a.mover_speed:g}" if a.movers else ""
     pols = sorted({p for g in a.policies for p in glob.glob(g)})
     ctrls = ([] if a.no_ftg else [("ftg", None)]) + [(Path(p).stem, p) for p in pols]
     rows = []
@@ -41,9 +45,9 @@ def main():
     for course in a.courses:
         for trial in range(a.trials):
             for name, pol in ctrls:          # interleaved, like the real-car protocol
-                out = Path(a.out) / f"{course}_{name}_t{trial}"
+                out = Path(a.out) / f"{course}_{name}{suffix}_t{trial}"
                 cmd = [sys.executable, str(HERE / "drive_demo.py"), "--course", course, "--trial", str(trial),
-                       "--no-render", "--out", str(out)]
+                       "--no-render", "--out", str(out), "--movers", str(a.movers), "--mover-speed", str(a.mover_speed)]
                 cmd += ["--controller", "policy", "--policy", pol] if pol else ["--controller", "ftg"]
                 out.mkdir(parents=True, exist_ok=True)
                 log_p = out / "log.json"
@@ -59,6 +63,7 @@ def main():
                     lg = json.loads(log_p.read_text())
                     dev = lg["isaac_vs_2d_path_deviation_m"]
                     row = {"controller": name, "course": course, "trial": trial, "result": lg["result"],
+                           "hit_mover": lg.get("hit_mover", False),
                            "progress": lg["progress"], "sim_time_s": lg["sim_time_s"],
                            "mean_speed_mps": lg["mean_speed_mps"], "dev_mean_m": dev["mean"], "dev_max_m": dev["max"],
                            "ref2d_time_s": lg["2d_reference_time_s"], "start_x": lg["start_pose"][0],
@@ -69,9 +74,9 @@ def main():
 
     res = Path(a.results)
     res.mkdir(exist_ok=True)
-    keys = ["controller", "course", "trial", "result", "progress", "sim_time_s", "mean_speed_mps",
+    keys = ["controller", "course", "trial", "result", "hit_mover", "progress", "sim_time_s", "mean_speed_mps",
             "dev_mean_m", "dev_max_m", "ref2d_time_s", "start_x", "start_y", "start_th"]
-    with open(res / "isaac_eval.csv", "w", newline="") as f:
+    with open(res / f"isaac_eval{suffix}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, keys)
         w.writeheader()
         w.writerows(rows)
@@ -85,15 +90,17 @@ def main():
                 "controller": name, "course": course, "trials": n, "errors": len(rs) - n,
                 "success": sum(r["result"] == "success" for r in ok), "collision": sum(r["result"] == "collision" for r in ok),
                 "timeout": sum(r["result"] == "timeout" for r in ok),
+                "hit_mover": sum(bool(r.get("hit_mover")) for r in ok),
                 "mean_progress": round(sum(r["progress"] for r in ok) / n, 3) if n else None,
                 "mean_dev_m": round(sum(r["dev_mean_m"] for r in ok) / n, 3) if n else None,
             })
-    with open(res / "isaac_summary.csv", "w", newline="") as f:
+    with open(res / f"isaac_summary{suffix}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, list(summ[0]))
         w.writeheader()
         w.writerows(summ)
     for s in summ:
         print(f"{s['controller']:32s} {s['course']:7s} success {s['success']}/{s['trials']}  collision {s['collision']}"
+              f" (cart {s['hit_mover']})"
               f"  timeout {s['timeout']}  errors {s['errors']}  progress {s['mean_progress']}  dev {s['mean_dev_m']} m")
 
 
