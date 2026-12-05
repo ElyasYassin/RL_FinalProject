@@ -188,6 +188,8 @@ def _obstacles(rng, cfg: CourseConfig, pts, s, heads, width):
 
 
 def generate_course(rng: np.random.Generator, cfg: CourseConfig | str = "train", max_tries: int = 200) -> Course:
+    if isinstance(cfg, str) and cfg in REAL_COURSES:
+        return real_course(cfg)   # fixed layout; only the start pose is randomized (in the env)
     if isinstance(cfg, str):
         cfg = PRESETS[cfg]
     for _ in range(max_tries):
@@ -199,3 +201,127 @@ def generate_course(rng: np.random.Generator, cfg: CourseConfig | str = "train",
         boxes, obs = _obstacles(rng, cfg, pts, s, heads, width)
         return Course(pts, s, heads, width, walls, obs, boxes)
     raise RuntimeError("could not generate a non-overlapping course")
+
+
+# ---------------------------------------------------------------------------------
+# Fixed courses for the real car (held out: evaluated, never trained on).
+#
+# Every wall is a straight piece that can be laid out with a tape measure on the tile
+# floor. Coordinates: origin at the middle of the start wall, x along the first
+# straight, y to the left, meters. Turns have a sharp inner corner and a 45-degree
+# chamfer piece across the outer corner. Wall material: foam boards (20 x 30 in,
+# 0.508 x 0.762 m) standing on the long edge, so walls are 0.508 m tall, well above the
+# 140 mm scan plane. One box size (40 x 30 cm footprint), always flush against a wall.
+# scripts/draw_course.py turns these specs into a dimensioned build sheet.
+
+BOARD = 0.762          # m, foam board length (30 in)
+BOX = (0.40, 0.30)     # m, box footprint used on both courses
+
+
+@dataclass(frozen=True)
+class RealCourseSpec:
+    name: str
+    width: float                                   # corridor width, wall face to wall face
+    vertices: tuple[tuple[float, float], ...]      # centerline corners, start first
+    chamfer: float                                 # outer-corner chamfer: distance cut back along each wall
+    boxes: tuple[tuple[float, float, float, float, float], ...]  # (cx, cy, theta, sx, sy)
+    fillet: float = 0.5                            # radius of the progress centerline at corners (not a wall)
+    note: str = ""
+
+
+REAL_COURSES = {
+    # 1.0 m corridor, S-shape: 2.5 m straight, left 90, 2.0 m, right 90, 2.5 m; two boxes.
+    "real_a": RealCourseSpec(
+        "real_a", width=1.0,
+        vertices=((0.0, 0.0), (2.5, 0.0), (2.5, 2.0), (5.0, 2.0)),
+        chamfer=BOARD / np.sqrt(2),                # the chamfer piece is exactly one board
+        boxes=((1.5, 0.30, 0.0, 0.30, 0.40),       # flush against the left wall: pass on the right
+               (3.8, 1.70, 0.0, 0.30, 0.40)),      # flush against the right wall: pass on the left
+        note="standard course"),
+    # 0.8 m corridor with one right turn and one box.
+    "real_b": RealCourseSpec(
+        "real_b", width=0.8,
+        vertices=((0.0, 0.0), (2.5, 0.0), (2.5, -2.5)),
+        chamfer=BOARD / np.sqrt(2),
+        boxes=((1.2, -0.25, 0.0, 0.40, 0.30),),    # same box turned 90 deg, flush right: pass on the left
+        note="narrow-corner course"),
+}
+
+
+def _offset_polyline(v: np.ndarray, d: float) -> np.ndarray:
+    """Offset a polyline by d to the left with mitered corners."""
+    dirs = np.diff(v, axis=0)
+    dirs = dirs / np.linalg.norm(dirs, axis=1, keepdims=True)
+    nrm = np.stack([-dirs[:, 1], dirs[:, 0]], axis=1)
+    pts = [v[0] + d * nrm[0]]
+    for k in range(1, len(v) - 1):
+        n1, n2 = nrm[k - 1], nrm[k]
+        pts.append(v[k] + d * (n1 + n2) / (1.0 + n1 @ n2))
+    pts.append(v[-1] + d * nrm[-1])
+    return np.array(pts)
+
+
+def real_course_walls(spec: RealCourseSpec) -> list[np.ndarray]:
+    """Wall polylines (left, right, start wall) after chamfering outer corners."""
+    v = np.asarray(spec.vertices, dtype=np.float64)
+    h = 0.5 * spec.width
+    dirs = np.diff(v, axis=0)
+    dirs = dirs / np.linalg.norm(dirs, axis=1, keepdims=True)
+    walls = []
+    for side in (+1.0, -1.0):          # left wall, right wall
+        p = _offset_polyline(v, side * h)
+        out = [p[0]]
+        for k in range(1, len(v) - 1):
+            turn = dirs[k - 1, 0] * dirs[k, 1] - dirs[k - 1, 1] * dirs[k, 0]   # >0: left turn
+            outer = (turn > 0 and side < 0) or (turn < 0 and side > 0)
+            if outer and spec.chamfer > 0:
+                out += [p[k] - spec.chamfer * dirs[k - 1], p[k] + spec.chamfer * dirs[k]]
+            else:
+                out.append(p[k])
+        out.append(p[-1])
+        walls.append(np.array(out))
+    n0 = np.array([-dirs[0, 1], dirs[0, 0]])
+    walls.append(np.array([v[0] + h * n0, v[0] - h * n0]))
+    return walls
+
+
+def _filleted_centerline(v: np.ndarray, r: float, step: float = 0.05):
+    pts, heads = [], []
+    dirs = np.diff(v, axis=0)
+    lens = np.linalg.norm(dirs, axis=1)
+    dirs = dirs / lens[:, None]
+    cur = v[0].copy()
+    for k in range(len(dirs)):
+        th = np.arctan2(dirs[k, 1], dirs[k, 0])
+        # straight part: from cur to the start of the next fillet
+        end = v[k + 1].copy()
+        if k < len(dirs) - 1:
+            ang = np.arctan2(dirs[k, 0] * dirs[k + 1, 1] - dirs[k, 1] * dirs[k + 1, 0], dirs[k] @ dirs[k + 1])
+            t = r * np.tan(abs(ang) / 2)
+            end = v[k + 1] - t * dirs[k]
+        L = np.linalg.norm(end - cur)
+        n = max(1, int(np.ceil(L / step)))
+        for i in range(n):
+            pts.append(cur + (i / n) * (end - cur)); heads.append(th)
+        cur = end
+        if k < len(dirs) - 1:
+            n_arc = max(2, int(np.ceil(r * abs(ang) / step)))
+            sgn = np.sign(ang)
+            center = cur + sgn * r * np.array([-np.sin(th), np.cos(th)])
+            for i in range(n_arc):
+                a = th + sgn * ang * 0 + sgn * abs(ang) * i / n_arc
+                pts.append(center - sgn * r * np.array([-np.sin(a), np.cos(a)])); heads.append(a)
+            cur = center - sgn * r * np.array([-np.sin(th + ang), np.cos(th + ang)])
+    pts.append(v[-1].copy()); heads.append(np.arctan2(dirs[-1, 1], dirs[-1, 0]))
+    pts, heads = np.array(pts), np.array(heads)
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+    return pts, s, heads
+
+
+def real_course(name: str) -> Course:
+    spec = REAL_COURSES[name]
+    pts, s, heads = _filleted_centerline(np.asarray(spec.vertices, dtype=np.float64), spec.fillet)
+    walls = np.concatenate([np.stack([w[:-1], w[1:]], axis=1) for w in real_course_walls(spec)])
+    boxes = list(spec.boxes)
+    obs = np.concatenate([box_segments(*b) for b in boxes]) if boxes else np.zeros((0, 2, 2))
+    return Course(pts, s, heads, spec.width, walls, obs, boxes)
