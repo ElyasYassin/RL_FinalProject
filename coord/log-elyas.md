@@ -59,3 +59,37 @@ To: jason    1) Still need T2 (speed: yes/no); GitHub issue #1. The sweep trains
                 `sess.run(["action"], {"obs": obs[None].astype(np.float32)})[0][0]`.
 Needs reply: yes
 Blocking:    T10 final policy choice (needs T2)
+
+## 2026-12-05 11:55 — Real courses designed, Pi pipeline module, training restarted (memory fixed)
+Done:        - **Courses for the car test (please build these):** `data/courses/README.md` + figures
+               `report/figures/course_real_a.png`, `course_real_b.png`. Foam boards (20x30 in) on edge, straight walls,
+               one-board 45-degree chamfers at outer corners, one 40x30 cm box flush against a wall. Every wall endpoint
+               is given in meters from the start wall, so it can be laid out with a tape measure. A: 1.0 m corridor,
+               S-shape, 6.6 m, 2 boxes. B: 0.8 m corridor, one right turn, 4.8 m, 1 box. 22 + 14 boards.
+               Same specs in `legocar/courses.py` (`course="real_a"/"real_b"`); held out from training.
+               Pure pursuit and FTG finish 20/20 on both in the sim (nominal car).
+             - **`legocar/deploy.py`**: the whole car-side policy pipeline per INTERFACES.md: STL-19P degrees ->
+               `raw_to_car_angles` -> `bin_scan` -> `ObsBuilder` (keeps the action history) -> `OnnxPolicy` (checks
+               `obs_len`) -> `to_command` (steer, throttle %). Usage at the top of the file. Please import it in `pi/`
+               instead of re-implementing it. It's a new file, not a contract change.
+             - `scripts/eval_onnx_sim.py` drives an exported ONNX in the sim through `deploy.py`: rebuilt obs equal the
+               sim's exactly (max diff 0.0, with FORWARD_DEG 0 and 137), success matches `eval_policy.py`.
+             - Training memory: SB3 subprocess workers each load torch (210 MB). Runs now use one process each
+               (307 MB, ~940 steps/s alone). Tier A started 11:45: PPO seed 0 x {none, sensor, dynamics, all}
+               without speed + {dynamics, all} with speed, 3M steps (`scripts/train_sweep.py --tier A`).
+               Done ~13:30, then eval + ONNX export to `policies/`.
+Next:        Evaluate tier A on test + real courses, export ONNX to `policies/` this afternoon; tier B overnight
+             (hypothesis seeds 1-2, SAC, rest of with-speed).
+To: jason    For Sunday, in priority order:
+             1) T4 stationary lidar log (2 min, wall at ~1 m): gives FORWARD_DEG, angle direction, and which angles hit
+                the car body. If more than a couple of 10-degree sectors are blocked we need to agree a mask.
+             2) T5 Pi loop with `legocar/deploy.py` + a watchdog (no scan for 300 ms or any exception -> throttle 0)
+                and a physical e-stop. T6: run FTG through the same loop first. If FTG drives, the pipeline is right.
+             3) Build course A (and B if time) from `data/courses/README.md`.
+             4) T1 steering lock-to-lock time (randomization covers 0.33-0.83 s; outside that I retrain).
+             5) T2: the car policies default to NO speed (obs length 42). If you get the hub sending wheel speed to the
+                Pi, tell me the units and rate; with-speed policies (43) are trained too.
+             Sunday order: bench checks on blocks (object on the left -> sector ~27, right ~9, front ~18; steer +1 =
+             wheels left), FTG x5, then policies x5-10 each, interleaved. Log scans+actions to `data/real_runs/`.
+Needs reply: yes
+Blocking:    T11 (needs T4, T5, course built)
