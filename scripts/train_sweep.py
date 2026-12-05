@@ -1,7 +1,7 @@
 """Run the T8 training sweep with a fixed number of runs at a time.
 
   python scripts/train_sweep.py --tier A         # car candidates, seed 0 (6 runs)
-  python scripts/train_sweep.py --tier B         # hypothesis seeds 1-2, SAC, with-speed rest (17 runs)
+  python scripts/train_sweep.py --tier B         # hypothesis seeds 1-2, SAC, with-speed rest (19 runs)
   python scripts/train_sweep.py --tier all --only ppo_dynamics --dry-run
 
 Runs whose runs/<name>/final.zip already exists are skipped, so the sweep can be
@@ -24,7 +24,7 @@ def jobs(ppo_steps: int, sac_steps: int, tier: str):
     """(algo, dr, seed, steps, no_speed) per run. No speed (observation length 42) is the
     car's primary layout; with-speed runs are kept in case the hub can send speed (T2)."""
     A = [("ppo", dr, 0, ppo_steps, True) for dr in ("dynamics", "all", "none", "sensor")] +         [("ppo", dr, 0, ppo_steps, False) for dr in ("dynamics", "all")]
-    B = [("ppo", dr, s, ppo_steps, True) for s in (1, 2) for dr in ("none", "sensor", "dynamics")] +         [("sac", "none", s, sac_steps, True) for s in SEEDS] +         [("ppo", dr, s, ppo_steps, False) for dr in ("none", "sensor") for s in SEEDS] +         [("ppo", "dynamics", s, ppo_steps, False) for s in (1, 2)]
+    B = [("ppo", dr, s, ppo_steps, True) for s in (1, 2) for dr in ("all", "none", "sensor", "dynamics")] +         [("sac", "none", s, sac_steps, True) for s in SEEDS] +         [("ppo", dr, s, ppo_steps, False) for dr in ("none", "sensor") for s in SEEDS] +         [("ppo", "dynamics", s, ppo_steps, False) for s in (1, 2)]
     return {"A": A, "B": B, "all": A + B}[tier]
 
 
