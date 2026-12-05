@@ -72,7 +72,9 @@ def _wall_mesh(segs: np.ndarray, h: float, t: float):
     return np.array(pts), np.array(quads)
 
 
-def build_track(path: str, course, texture_rel: str = "textures/vct_tile.png") -> str:
+def build_track(path: str, course, texture_rel: str = "textures/vct_tile.png", wall_h: float = WALL_H) -> str:
+    """wall_h: 0.508 m for the real-car layouts (20 x 30 in boards on the long edge). The lidar
+    plane is at 0.14 m, so wall height changes nothing the lidar or the car can touch."""
     stage = Usd.Stage.CreateNew(path)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
@@ -106,7 +108,7 @@ def build_track(path: str, course, texture_rel: str = "textures/vct_tile.png") -
     bind(fc.GetPrim(), tile_phys, "physics")
 
     # walls
-    wp, wq = _wall_mesh(course.walls, WALL_H, WALL_T)
+    wp, wq = _wall_mesh(course.walls, wall_h, WALL_T)
     w = mesh(stage, "/Track/walls", wp, [4] * len(wq), wq.ravel(), mat=wall_mat)
     UsdPhysics.CollisionAPI.Apply(w.GetPrim())
     UsdPhysics.MeshCollisionAPI.Apply(w.GetPrim()).CreateApproximationAttr("none")
@@ -133,8 +135,10 @@ def build_track(path: str, course, texture_rel: str = "textures/vct_tile.png") -
     return path
 
 
-def build_scene(path: str, car_rel: str, track_rel: str, start_pose) -> str:
-    """Scene that references the car and track assets, with lights and a physics scene."""
+def build_scene(path: str, car_rel: str, track_rel: str, start_pose, extra_refs=()) -> str:
+    """Scene that references the car and track assets, with lights and a physics scene.
+
+    extra_refs: (prim_path, asset_rel) pairs to reference too, e.g. the visual-only room."""
     stage = Usd.Stage.CreateNew(path)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
@@ -156,6 +160,8 @@ def build_scene(path: str, car_rel: str, track_rel: str, start_pose) -> str:
     car.GetReferences().AddReference(car_rel)
     x, y, th = start_pose
     set_xform(car, (x, y, 0.002), rot_deg_xyz=(0, 0, np.rad2deg(th)))
+    for prim_path, rel in extra_refs:
+        stage.DefinePrim(prim_path, "Xform").GetReferences().AddReference(rel)
 
     # indoor lighting: soft dome plus overhead panels
     dome = UsdLux.DomeLight.Define(stage, "/World/Lights/dome")
