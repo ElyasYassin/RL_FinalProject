@@ -54,6 +54,7 @@ def main():
     ap.add_argument("--policies", nargs="*", default=["policies/ppo_all_seed0_nospeed.onnx"], help="ONNX files or globs")
     ap.add_argument("--ftg", action="store_true", help="include Follow-the-Gap in the rotation")
     ap.add_argument("--episodes", type=int, default=0, help="0 = until stopped")
+    ap.add_argument("--start", type=int, default=0, help="first episode index (to resume a stopped loop)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--gui", action="store_true", help="watch live: one window per episode")
     ap.add_argument("--hold", type=float, default=4.0, help="with --gui: seconds the result stays up")
@@ -75,7 +76,7 @@ def main():
         if new:
             w.writeheader()
         counts = {}
-        for k in (itertools.count() if a.episodes <= 0 else range(a.episodes)):
+        for k in (itertools.count(a.start) if a.episodes <= 0 else range(a.start, a.start + a.episodes)):
             cfg = sample(a.seed, k, a.courses, a.floors)
             name, pol = ctrls[k % len(ctrls)]
             out = Path(a.out) / f"ep{k:04d}_{cfg['course']}_{cfg['floor']}_m{cfg['movers']}_{name}"
