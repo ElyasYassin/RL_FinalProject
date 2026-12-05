@@ -72,7 +72,8 @@ def learning_curves(groups, suffix, ftg):
         curves = []
         for d in groups[key]:
             a = np.genfromtxt(d / "val.csv", delimiter=",", names=True)
-            curves.append((a["steps"], a["success"]))
+            keep = np.r_[True, np.diff(a["steps"]) > 10_000]   # drop the extra end-of-run row
+            curves.append((a["steps"][keep], a["success"][keep]))
         n = min(len(c[0]) for c in curves)
         x = curves[0][0][:n] / 1e6
         y = np.array([c[1][:n] for c in curves])
@@ -129,8 +130,8 @@ def transfer(groups, suffix, ftg_eval):
     ax.set_xlim(0, 1)
     ax.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
     n_ep = ftg_eval["episodes"] if ftg_eval else ""
-    ax.set_title(f"Success on {n_ep} held-out test courses (mean over seeds; whiskers = range)",
-                 color=TEXT, fontsize=10, loc="left")
+    fig.suptitle(f"Success on {n_ep} held-out test courses\n(mean over seeds; whiskers = range)",
+                 color=TEXT, fontsize=10, x=0.02, ha="left")
     ax.legend(frameon=False, fontsize=8, labelcolor=TEXT, loc="upper center", bbox_to_anchor=(0.5, -0.06),
               ncol=2)
     fig.tight_layout()
