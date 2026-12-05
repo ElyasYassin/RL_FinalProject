@@ -29,7 +29,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CONDITIONS = [("ppo_none", "PPO, no randomization", "#257de0"),
               ("ppo_sensor", "PPO, sensor randomization", "#f47230"),
               ("ppo_dynamics", "PPO, dynamics randomization", "#00b894"),
-              ("sac_none", "SAC, no randomization", "#f2a600")]
+              ("sac_none", "SAC, no randomization", "#f2a600"),
+              ("ppo_all", "PPO, sensor + dynamics randomization", "#ee7fac")]
 FTG = ("ftg", "Follow-the-Gap (baseline)", "#666666")
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e6e6e6"
 
@@ -38,6 +39,8 @@ CELL_LABELS = {
     "train:latency_100ms": "Latency 100 ms", "train:latency_150ms": "Latency 150 ms",
     "train:weak_motor": "Weak, slow motor", "train:slow_steer": "Steering 2x slower",
     "train:lidar_noisy": "Noisy lidar", "train:combined": "Combined shift",
+    "real_a:nominal": "Real course A", "real_b:nominal": "Real course B",
+    "real_a:combined": "Real course A, combined shift", "real_b:combined": "Real course B, combined shift",
 }
 
 

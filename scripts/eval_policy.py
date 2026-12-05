@@ -4,7 +4,8 @@ test courses (reset seeds 100_000+), with nominal and shifted car parameters.
   python scripts/eval_policy.py runs/ppo_* runs/sac_* --ftg --episodes 50
   python scripts/eval_policy.py runs/ppo_none_seed0 --cells train:nominal narrow:nominal
 
-Cells are <course>:<shift>; shifts are defined in train/common.py (SHIFTS). Writes
+Cells are <course>:<shift>. real_a / real_b are the fixed real-car courses (only the start
+pose varies between episodes). Shifts are defined in train/common.py (SHIFTS). Writes
 runs/<name>/eval.json per run, runs/ftg/eval.json for the baseline, and one row per
 (policy, cell) to results/sim_eval.csv (overwritten each call; per-run JSON is kept).
 """
@@ -27,7 +28,8 @@ import numpy as np  # noqa: E402
 from train.common import SHIFTS, TEST_SEED0, git_commit, run_episodes  # noqa: E402
 
 DEFAULT_CELLS = ["train:nominal", "empty:nominal", "narrow:nominal"] + \
-    [f"train:{s}" for s in SHIFTS if s != "nominal"]
+    [f"train:{s}" for s in SHIFTS if s != "nominal"] + \
+    ["real_a:nominal", "real_b:nominal", "real_a:combined", "real_b:combined"]
 
 
 def _policy(run: str):
