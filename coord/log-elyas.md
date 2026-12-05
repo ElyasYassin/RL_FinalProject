@@ -129,5 +129,5 @@ Done:        - `legocar/faults.py` + hooks in `legocar/env.py`: misaligned / asy
                ppo_dynamics_seed1/2.
 Next:        Full eval of all runs incl. fault cells when training ends (~19:00); export robust policies if they hold up.
 To: jason    Independent of training, please add a front-distance guard to the Pi loop: if the minimum of
-             sectors 16-20 (front) is under ~0.15 m, throttle 0. It catches whatever the policy can't handle.
+             sectors 16-19 (front, +-20 deg) is under ~0.15 m, throttle 0. It catches whatever the policy can't handle.
 Needs reply: no
