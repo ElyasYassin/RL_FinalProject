@@ -114,3 +114,20 @@ To: jason    Car order for Sunday: FTG, then `ppo_all_seed0_nospeed`, `ppo_senso
              Priorities in my 11:55 entry still hold (T4 lidar log, T5 loop with watchdog + e-stop, build course A).
 Needs reply: yes
 Blocking:    T11 (needs T4, T5, course built)
+
+## 2026-12-05 14:45 — Fault-injection training ("robust" mode) started
+Done:        - `legocar/faults.py` + hooks in `legocar/env.py`: misaligned / asymmetric steering, understeer, stuck or
+               dragging wheel (speed capped for 0.2-1.5 s), lidar glare (a sector fixed in the world reads no return,
+               or false short ranges), missed scans (previous scan reused) and lost BLE commands. Applied through the
+               commands and scans only: `legocar/dynamics.py` and the observation layout are unchanged, so nothing
+               changes on the Pi. Fault-free episodes are unchanged too (FTG train:nominal still 42%, 50 seeds).
+             - `--dr robust` = `all` + wider lidar mount error (+-5 deg) and dropout (0-20%) + each fault in ~half the
+               episodes. Eval cells `train:{misaligned, understeer, stuck_wheel, glare, glare_phantom, missed_scans,
+               faults_all}` and `real_a/real_b:faults_all`. FTG gets 35-45% on the train-course fault cells (20 eps).
+             - Sweep tier R (14:36): PPO robust seeds 0-1 (no speed) + with-speed ppo_sensor_seed0, ppo_none_seed1,
+               ppo_sensor_seed1. Dropped from tier B to make room: with-speed ppo_none_seed2, ppo_sensor_seed2,
+               ppo_dynamics_seed1/2.
+Next:        Full eval of all runs incl. fault cells when training ends (~19:00); export robust policies if they hold up.
+To: jason    Independent of training, please add a front-distance guard to the Pi loop: if the minimum of
+             sectors 16-20 (front) is under ~0.15 m, throttle 0. It catches whatever the policy can't handle.
+Needs reply: no
