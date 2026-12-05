@@ -24,3 +24,4 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | D1 | 2D simulator calibrated to measurements | Elyas | done | `df11d66` | |
 | D2 | Isaac Sim car model, exported assets, drive demo | Elyas | done | `df11d66` | |
 | D3 | Follow-the-Gap baseline in the 2D sim | Elyas | done | `df11d66` | 100% empty, 35% with boxes, 25% narrow |
+| T16 | Isaac Sim on Jason's PC (6.2 pip install): run the exported ONNX policies in `drive_demo.py` on real_a/real_b, physics check + demo video | Jason | doing | `jason/T16-isaac-policy` | Extends Elyas's `isaac/` (To: elyas in log). For T12 |
