@@ -32,7 +32,7 @@ from train.common import git_commit, make_env  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--algo", choices=["ppo", "sac"], default="ppo")
-    ap.add_argument("--dr", choices=["none", "sensor", "dynamics", "all"], default="none")
+    ap.add_argument("--dr", choices=["none", "sensor", "dynamics", "all", "robust"], default="none")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=3_000_000)
     ap.add_argument("--n-envs", type=int, default=None, help="default: 8 for PPO, 4 for SAC")

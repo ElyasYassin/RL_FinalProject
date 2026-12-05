@@ -5,7 +5,7 @@ test courses (reset seeds 100_000+), with nominal and shifted car parameters.
   python scripts/eval_policy.py runs/ppo_none_seed0 --cells train:nominal narrow:nominal
 
 Cells are <course>:<shift>. real_a / real_b are the fixed real-car courses (only the start
-pose varies between episodes). Shifts are defined in train/common.py (SHIFTS). Writes
+pose varies between episodes). Shifts and faults are defined in train/common.py (SHIFTS, FAULTS). Writes
 runs/<name>/eval.json per run, runs/ftg/eval.json for the baseline, and one row per
 (policy, cell) to results/sim_eval.csv (overwritten each call; per-run JSON is kept).
 """
@@ -25,11 +25,11 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 
-from train.common import SHIFTS, TEST_SEED0, git_commit, run_episodes  # noqa: E402
+from train.common import FAULTS, SHIFTS, TEST_SEED0, condition, git_commit, run_episodes  # noqa: E402
 
 DEFAULT_CELLS = ["train:nominal", "empty:nominal", "narrow:nominal"] + \
     [f"train:{s}" for s in SHIFTS if s != "nominal"] + \
-    ["real_a:nominal", "real_b:nominal", "real_a:combined", "real_b:combined"]
+    ["real_a:nominal", "real_b:nominal", "real_a:combined", "real_b:combined"] +     [f"train:{f}" for f in FAULTS] + ["real_a:faults_all", "real_b:faults_all"]
 
 
 def _policy(run: str):
@@ -50,7 +50,8 @@ def _policy(run: str):
 def _cell(run: str, cell: str, episodes: int):
     fn, include_speed, name = _policy(run)
     course, shift = cell.split(":")
-    return run, name, cell, run_episodes(fn, episodes, course, SHIFTS[shift], include_speed, TEST_SEED0)
+    params, faults = condition(shift)
+    return run, name, cell, run_episodes(fn, episodes, course, params, include_speed, TEST_SEED0, faults)
 
 
 def main_eval(runs: list[str], cells: list[str], episodes: int, workers: int) -> list[dict]:
