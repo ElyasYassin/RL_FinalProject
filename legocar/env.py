@@ -96,6 +96,7 @@ class LegoCarEnv(gym.Env):
         if p.lidar_dropout > 0:
             r = np.where(self.np_random.random(r.shape) < p.lidar_dropout, 0.0, r)
         # the policy believes beams point along _raw_offsets (mount yaw error is unknown to it)
+        self._last_raw = r          # raw ranges at _raw_offsets, as the sensor would report them
         return bin_scan(self._raw_offsets, r, self.n_beams, self.obs_max_range)
 
     def _footprint(self):
