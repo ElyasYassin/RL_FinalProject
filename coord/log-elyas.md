@@ -93,3 +93,24 @@ To: jason    For Sunday, in priority order:
              wheels left), FTG x5, then policies x5-10 each, interleaved. Log scans+actions to `data/real_runs/`.
 Needs reply: yes
 Blocking:    T11 (needs T4, T5, course built)
+
+## 2026-12-05 13:30 — Tier A done: 6 policies exported to `policies/`, use `ppo_all_seed0_nospeed` first
+Done:        - Tier A trained (PPO seed 0, 3M steps, 75 min each). Held-out eval, 50 test courses/cell (seeds 100000+):
+               `python scripts/eval_policy.py runs/ppo_*seed0* --ftg --episodes 50`, commit 39e9a7d + tier A runs.
+               Nominal test courses: all six PPO 64-74% vs FTG 42%; same gap under every shift (latency 100/150 ms,
+               weak motor, slow steering, noisy lidar, combined). Full table: `results/sim_eval.csv`; figures
+               `report/figures/transfer*.png`, `learning_curves*.png`.
+             - Real-course layouts in the sim (nominal / combined shift): FTG 100/100 on both.
+               `ppo_all_seed0_nospeed` A 100/100, B 96/98; `ppo_sensor_seed0_nospeed` A 100/98, B 100/100.
+               `ppo_dynamics_seed0` (with speed) fails A (0%): don't use it on the car. `ppo_none_nospeed` B 42%.
+             - Exported all six to `policies/*.onnx` + `.json` (303 KB, ONNX vs SB3 max err 5e-7).
+               `scripts/eval_onnx_sim.py` (ONNX through `legocar/deploy.py`, FORWARD_DEG 137) reproduces the sim's
+               observations exactly (max diff 0.0) and the same success rates.
+             - Tier B started 13:15 (19 runs, ~5-6 h): seeds 1-2 of PPO {all, none, sensor, dynamics} no speed,
+               SAC x3, with-speed rest.
+Next:        Evaluate tier B tonight / Sat morning, re-export if a seed beats the seed-0 picks.
+To: jason    Car order for Sunday: FTG, then `ppo_all_seed0_nospeed`, `ppo_sensor_seed0_nospeed`,
+             `ppo_none_seed0_nospeed`, `ppo_dynamics_seed0_nospeed` (interleaved). All take obs length 42 (no speed).
+             Priorities in my 11:55 entry still hold (T4 lidar log, T5 loop with watchdog + e-stop, build course A).
+Needs reply: yes
+Blocking:    T11 (needs T4, T5, course built)
