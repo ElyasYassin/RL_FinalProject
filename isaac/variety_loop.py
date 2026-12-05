@@ -82,7 +82,8 @@ def main():
             out.mkdir(parents=True, exist_ok=True)
             cmd = [sys.executable, str(HERE / "drive_demo.py"), "--course", cfg["course"], "--seed", str(cfg["course_seed"]),
                    "--floor", cfg["floor"], "--movers", str(cfg["movers"]), "--mover-speed", str(cfg["mover_speed"]),
-                   "--trial", str(k), "--out", str(out)]
+                   "--trial", str(k), "--out", str(out),
+                   "--assets-dir", str(Path(a.out) / "_assets")]     # own USD files: safe beside an eval run
             cmd += ["--controller", "policy", "--policy", pol] if pol else ["--controller", "ftg"]
             cmd += ["--gui", "--hold", str(a.hold), "--gui-wait", "3"] if a.gui else ["--no-render"]
             print(f"[loop] episode {k}: {name} | course {cfg['course']} (seed {cfg['course_seed']}) | floor {cfg['floor']}"

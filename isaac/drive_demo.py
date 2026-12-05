@@ -12,6 +12,8 @@ Outputs
   isaac/assets/   lego_car.usd, track_<preset>_<seed>.usd, scene_<preset>_<seed>.usda,
                   textures/vct_tile.png        (open scene_*.usda in Isaac Sim)
   isaac/exports/  *.usdz                        (single-file packages of the same)
+                  (--assets-dir D puts both in D and D/exports instead; the loop and eval scripts
+                  use one per run folder, so they can run at the same time)
   isaac/out/<run>/ hero_*.png, frames/, drive.mp4, overview.png, log.json, traj.npz
 
 The car is commanded through the same actuator model as the 2D simulator
@@ -62,6 +64,9 @@ ap.add_argument("--width", type=int, default=1280)
 ap.add_argument("--height", type=int, default=720)
 ap.add_argument("--fps", type=int, default=15)
 ap.add_argument("--out", default=None)
+ap.add_argument("--assets-dir", default=None,
+                help="build the USD assets here (with exports/ inside) instead of isaac/assets and isaac/exports; "
+                     "give each run its own when several run at once, or they overwrite each other's files")
 args = ap.parse_args()
 if args.controller not in ("pursuit", "ftg", "policy"):
     ap.error(f"unknown controller {args.controller!r}")
@@ -171,9 +176,9 @@ def hits_mover(movers, t, x, y, th):
 
 # ------------------------------------------------------------------ assets
 def build_assets(course, tag, start):
-    assets = HERE / "assets"
-    exports = HERE / "exports"
-    assets.mkdir(exist_ok=True)
+    assets = Path(args.assets_dir) if args.assets_dir else HERE / "assets"
+    exports = assets / "exports" if args.assets_dir else HERE / "exports"
+    assets.mkdir(parents=True, exist_ok=True)
     exports.mkdir(exist_ok=True)
     car = assets / "lego_car.usd"
     trk = assets / f"track_{tag}.usd"

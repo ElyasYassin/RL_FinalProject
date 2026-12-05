@@ -47,7 +47,8 @@ def main():
             for name, pol in ctrls:          # interleaved, like the real-car protocol
                 out = Path(a.out) / f"{course}_{name}{suffix}_t{trial}"
                 cmd = [sys.executable, str(HERE / "drive_demo.py"), "--course", course, "--trial", str(trial),
-                       "--no-render", "--out", str(out), "--movers", str(a.movers), "--mover-speed", str(a.mover_speed)]
+                       "--no-render", "--out", str(out), "--movers", str(a.movers), "--mover-speed", str(a.mover_speed),
+                       "--assets-dir", str(Path(a.out) / "_assets")]     # own USD files: safe beside other runs
                 cmd += ["--controller", "policy", "--policy", pol] if pol else ["--controller", "ftg"]
                 out.mkdir(parents=True, exist_ok=True)
                 log_p = out / "log.json"
