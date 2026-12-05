@@ -12,10 +12,10 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T4 | 2-min stationary lidar log facing a wall at about 1 m | Jason *(proposed)* | todo | | Dropout rate, which angle is forward, which way angles increase, self-occlusion |
 | T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason *(proposed)* | todo | | Must follow INTERFACES.md exactly |
 | T6 | Run `legocar/ftg.py` on the real car (baseline) | Jason *(proposed)* | todo | | Same code as the sim baseline |
-| T7 | PPO/SAC training script (Stable-Baselines3) | Elyas *(proposed)* | todo | | Waits on T2 for the final observation layout |
-| T8 | Training runs: PPO × {none, sensor, dynamics} × 3 seeds; SAC × none × 3 seeds | Elyas *(proposed)* | todo | | Sat Dec 5 |
-| T9 | Held-out sim evaluation, nominal and shifted parameters | Elyas *(proposed)* | todo | | Fallback transfer result |
-| T10 | Export policies to `policies/` in the agreed format | Elyas *(proposed)* | todo | | Format in INTERFACES.md |
+| T7 | PPO/SAC training script (Stable-Baselines3) | Elyas | doing | `elyas/T7-train` | Supports both 43 (with speed) and 42 (no speed) layouts until T2 is answered |
+| T8 | Training runs: PPO × {none, sensor, dynamics} × 3 seeds; SAC × none × 3 seeds | Elyas | doing | | Sat Dec 5 |
+| T9 | Held-out sim evaluation, nominal and shifted parameters | Elyas | doing | | Fallback transfer result |
+| T10 | Export policies to `policies/` in the agreed format | Elyas | doing | | Format in INTERFACES.md |
 | T11 | Real-car test day: 1–2 courses, 5–10 trials per policy plus FTG | both | todo | | Sun Dec 6 |
 | T12 | Report, demo video, slides | both | todo | | Mon–Tue Dec 7–8 |
 | D1 | 2D simulator calibrated to measurements | Elyas | done | `df11d66` | |
