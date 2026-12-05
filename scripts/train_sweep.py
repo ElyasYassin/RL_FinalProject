@@ -1,6 +1,6 @@
 """Run the T8 training sweep with a fixed number of runs at a time.
 
-  python scripts/train_sweep.py --parallel 3                 # main sweep, then no-speed variants
+  python scripts/train_sweep.py                  # main sweep, then no-speed variants (2 runs at a time)
   python scripts/train_sweep.py --only ppo_dynamics --dry-run
 
 Runs whose runs/<name>/final.zip already exists are skipped, so the sweep can be
@@ -41,7 +41,8 @@ def name(algo, dr, seed, no_speed):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--parallel", type=int, default=3)
+    ap.add_argument("--parallel", type=int, default=2,
+                    help="runs at a time; each PPO run is 9 processes. 3 ran this 32 GB machine out of memory")
     ap.add_argument("--ppo-steps", type=int, default=3_000_000)
     ap.add_argument("--sac-steps", type=int, default=1_000_000)
     ap.add_argument("--only", default="", help="substring filter on run names")
