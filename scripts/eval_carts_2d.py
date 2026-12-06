@@ -3,8 +3,9 @@
   python scripts/eval_carts_2d.py policies/*.onnx runs_export/*.onnx --episodes 50
 
 Same test courses for every policy (reset seeds 100_000+, NOMINAL car, no randomization). Each
-cell is <course>:<carts>:<margin>: carts = "lo-hi" carts per episode (legocar/movers.py, peak
-speed 0.08-0.25 m/s), margin = extra clearance per side (m) that counts as touching. Margin 0 is
+cell is <course>:<carts>:<margin>[:<walkers>]: carts = "lo-hi" carts per episode crossing the
+corridor (legocar/movers.py, peak speed 0.08-0.25 m/s), margin = extra clearance per side (m) that
+counts as touching, walkers = "lo-hi" carts walking along the corridor (T21; speed 0.10-0.25 m/s). Margin 0 is
 the real car (0.35 x 0.19 m); 0.03 is about what Isaac's wheel colliders add (isaac/footprint.py).
 Works on the ONNX files, so the tier-A policies (no SB3 checkpoints here) and the T19 ones are
 scored the same way. Writes one row per (policy, cell) to --csv.
@@ -31,11 +32,15 @@ DEFAULT_CELLS = ["train:0-0:0", "train:1-2:0", "train:0-0:0.03", "train:1-2:0.03
 def _cell(path: str, cell: str, episodes: int) -> dict:
     from legocar.deploy import OnnxPolicy
     pol = OnnxPolicy(path)
-    course, carts, margin = cell.split(":")
+    course, carts, margin, *walk = cell.split(":")
     lo, hi = (int(v) for v in carts.split("-"))
     kw = {"collision_margin": float(margin)}
     if hi > 0:
         kw |= {"movers": (lo, hi)}
+    if walk:
+        wlo, whi = (int(v) for v in walk[0].split("-"))
+        if whi > 0:
+            kw |= {"walkers": (wlo, whi)}
     r = run_episodes(lambda o: pol(o), episodes, course, include_speed=pol.include_speed, seed0=TEST_SEED0, env_kwargs=kw)
     return {"policy": Path(path).stem, "cell": cell, "episodes": episodes, "success": round(r["success_rate"], 3),
             "collision": round(r["collision_rate"], 3), "timeout": round(r["timeout_rate"], 3),
@@ -60,11 +65,12 @@ def main():
         w.writeheader()
         w.writerows(rows)
     print(f"success rate, {a.episodes} held-out episodes per cell (course:carts:margin)")
-    print(f"{'policy':44s}" + "".join(f"{c:>16s}" for c in a.cells))
+    wd = [max(16, len(c) + 2) for c in a.cells]
+    print(f"{'policy':44s}" + "".join(f"{c:>{w}s}" for c, w in zip(a.cells, wd)))
     for f in files:
         name = Path(f).stem
-        print(f"{name:44s}" + "".join(f"{next(r['success'] for r in rows if r['policy'] == name and r['cell'] == c):>16.0%}"
-                                      for c in a.cells))
+        print(f"{name:44s}" + "".join(f"{next(r['success'] for r in rows if r['policy'] == name and r['cell'] == c):>{w}.0%}"
+                                      for c, w in zip(a.cells, wd)))
     print("rows:", a.csv)
 
 
