@@ -10,7 +10,7 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T2 | Can the Pi read wheel speed from the hub while driving? | Jason *(proposed)* | todo | | **Blocks T7.** If not, speed comes out of the observation (INTERFACES.md) |
 | T3 | Confirm lidar side offset (photos say about 0, checklist says 85 mm) and front/rear overhang | Jason *(proposed)* | todo | | |
 | T4 | 2-min stationary lidar log facing a wall at about 1 m | Jason *(proposed)* | todo | | Dropout rate, which angle is forward, which way angles increase, self-occlusion |
-| T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason *(proposed)* | todo | | Must follow INTERFACES.md exactly |
+| T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason | doing | `jason/T5-pi-loop` (stacked on T18) | Must follow INTERFACES.md exactly |
 | T6 | Run `legocar/ftg.py` on the real car (baseline) | Jason *(proposed)* | todo | | Same code as the sim baseline |
 | T7 | PPO/SAC training script (Stable-Baselines3) | Elyas | review | `elyas/T7-train` | Supports 43 (speed) and 42 (`--no-speed`). Pilot PPO: 57–67% val success at 1M steps |
 | T8 | Training runs: PPO × {none, sensor, dynamics} × 3 seeds; SAC × none × 3 seeds | Elyas | doing | | Tier A (car candidates, seed 0) running since 11:45 Sat; tier B overnight | Sat Dec 5 |
