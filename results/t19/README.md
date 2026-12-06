@@ -51,5 +51,19 @@ most 8%); it is not better with carts on the training courses. Without the guard
 fails most episodes with crossing carts. The guard (`legocar/guard.py`, T18) is what makes the
 difference there.
 
-Two ablation runs (carts only, margin only; commands as above without `--collision-margin 0.03` or
-without `--movers 0 2`, `--vec dummy`) were still training when this was written.
+## Ablations: carts only, margin only (`carts_2d_eval_ablation.csv`)
+
+Same commit and settings, `--vec dummy` (slower, same training): `--dr all --no-speed --movers 0 2`
+(111 min, best val 73% at its own carts-only validation) and `--dr all --no-speed --collision-margin 0.03`
+(102 min, best val 70%, margin only). best.zip exported to `isaac/out/policies_t19_ablation/` (not
+committed), scored with `python scripts/eval_carts_2d.py "isaac/out/policies_t19_ablation/*.onnx"
+--episodes 50 --workers 8 --csv results/t19/carts_2d_eval_ablation.csv` (same episodes as above):
+
+| policy | train 0:0 | train 1-2:0 | train 0:0.03 | train 1-2:0.03 | real_a 1:0 | real_b 1:0 | real_a 1:0.03 | real_b 1:0.03 |
+|---|---|---|---|---|---|---|---|---|
+| ppo_all_seed0_nospeed_carts | 68 | 48 | 60 | 32 | 40 | 16 | 32 | 0 |
+| ppo_all_seed0_nospeed_margin3cm | 74 | 40 | 56 | 26 | 48 | 8 | 36 | 0 |
+
+Also within about 10 points of tier A everywhere. The carts-only run has the best number on the
+training courses with carts (48% vs 42%), which is within noise. Neither option on its own gives a
+clear gain.
