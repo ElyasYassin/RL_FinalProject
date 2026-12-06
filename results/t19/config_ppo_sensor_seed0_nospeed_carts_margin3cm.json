@@ -1,0 +1,29 @@
+{
+  "algo": "ppo",
+  "dr": "sensor",
+  "seed": 0,
+  "steps": 3000000,
+  "n_envs": 8,
+  "course": "train",
+  "no_speed": true,
+  "val_every": 100000,
+  "val_episodes": 30,
+  "vec": "subproc",
+  "movers": [
+    0,
+    2
+  ],
+  "mover_speed": [
+    0.08,
+    0.25
+  ],
+  "collision_margin": 0.03,
+  "out": null,
+  "name": "ppo_sensor_seed0_nospeed_carts_margin3cm",
+  "include_speed": false,
+  "commit": "5b670a6",
+  "obs_len": 42,
+  "wall_s": 4042,
+  "best_val_success": 0.5,
+  "best_val_progress": 0.7379617330465974
+}
