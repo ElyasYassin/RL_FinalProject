@@ -93,8 +93,8 @@ same 100 (seeds 50000+) at every step and for both runs.
 
 **Result: neither run improved on its starting model.** Every later checkpoint scored below the round 2
 model (36%), so best.zip is that model again and there is nothing new to evaluate or export. With 100
-validation episodes one standard error is about 5 points, so the drop to about 29% is real (about 1.5 s.e.
-on each of 28 checkpoints, consistently). Continuing PPO from a good model with fresh reward normalization
+validation episodes one standard error is about 5 points, so one checkpoint at 29% would be within
+noise, but all 31 checkpoints after step 0 of both runs are below 36% (mean 29-30%), so the drop is real. Continuing PPO from a good model with fresh reward normalization
 seems to cost more than it gains here; the round 2 cont model (`ppo_t21_mix_cont.onnx` on the Pi) stays
 the best T21 model. Further gains would need a change to the task (curriculum, reward, guard-aware
 training), not more steps.
