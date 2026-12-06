@@ -10,7 +10,7 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T2 | Can the Pi read wheel speed from the hub while driving? | Jason | done | `jason/T5-pi-loop` | Yes: rear + front motor deg/s at ~19 Hz from `pi/hub_program.py`; units in log-jason 2026-12-06 |
 | T3 | Confirm lidar side offset (photos say about 0, checklist says 85 mm) and front/rear overhang | Jason *(proposed)* | todo | | |
 | T4 | 2-min stationary lidar log facing a wall at about 1 m | Jason *(proposed)* | todo | | Dropout rate, which angle is forward, which way angles increase, self-occlusion |
-| T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason | doing | `jason/T5-pi-loop` (stacked on T18) | Must follow INTERFACES.md exactly |
+| T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason | doing | PR #9 (`jason/T5-pi-loop`, stacked on #6) | Loop, hub program and rack tests done; car not driven yet (needs T4 forward angle) |
 | T6 | Run `legocar/ftg.py` on the real car (baseline) | Jason *(proposed)* | todo | | Same code as the sim baseline |
 | T7 | PPO/SAC training script (Stable-Baselines3) | Elyas | review | `elyas/T7-train` | Supports 43 (speed) and 42 (`--no-speed`). Pilot PPO: 57–67% val success at 1M steps |
 | T8 | Training runs: PPO × {none, sensor, dynamics} × 3 seeds; SAC × none × 3 seeds | Elyas | doing | | Tier A (car candidates, seed 0) running since 11:45 Sat; tier B overnight | Sat Dec 5 |
@@ -24,7 +24,7 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T18 | Front guard: slow down / stop when something is in the car's path (safety layer after the policy, for the Pi loop T5; tested in Isaac with moving carts) | Jason | doing | `jason/T18-front-guard` | Policy and action mapping unchanged (DECISIONS #4) |
 | T19 | Retrain PPO with moving carts in the 2D env (opt-in env flag, defaults unchanged; obs/action unchanged), then test in Isaac | Jason | review | `jason/T19-train-movers`, PR #7 | Touches `legocar/env.py` and `scripts/train_policy.py` behind flags; Elyas told in log |
 | T20 | Hallway walkers: carts that walk back and forth along the corridor like a person (2D env opt-in + Isaac `--walkers`, `--course hallway`) | Jason | review | `jason/T20-walkers` (stacked on T19), PR #8 | Training env defaults unchanged |
-| T21 | Keep training PPO with walking carts added (2D env walkers 0-2, plus crossing carts 0-2 and the 3 cm margin): fine-tune of the T19 model and a fresh run | Jason | doing | `jason/T21-train-walkers` (stacked on T20) | Adds `--walkers` / `--init` to `scripts/train_policy.py` behind flags; defaults unchanged |
+| T21 | Keep training PPO with walking carts added (2D env walkers 0-2, plus crossing carts 0-2 and the 3 cm margin): fine-tune of the T19 model and a fresh run | Jason | review | PR #10 (`jason/T21-train-walkers`, stacked on #8) | Round 2 course-mix model best (on the Pi as ppo_t21_mix_cont.onnx); round 3 no gain. `results/t21/README.md` |
 | D1 | 2D simulator calibrated to measurements | Elyas | done | `df11d66` | |
 | D2 | Isaac Sim car model, exported assets, drive demo | Elyas | done | `df11d66` | |
 | D3 | Follow-the-Gap baseline in the 2D sim | Elyas | done | `df11d66` | 100% empty, 35% with boxes, 25% narrow |
