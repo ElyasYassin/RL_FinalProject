@@ -105,3 +105,81 @@ To: elyas    1) More small changes in your `isaac/` files: `drive_demo.py` (--mo
              3) PR for T17 is stacked on PR #4 (T16), so merge #4 first.
 Needs reply: no
 Blocking:    none
+
+## 2026-12-05 23:00 — T18: guard after the policy (slow and stop, then wait, go round or back up); Isaac and 2D results
+Done:        Branch `jason/T18-front-guard`, stacked on T17 (PR base `jason/T17-moving-obstacles`). **The policies, the
+             observation, the action mapping and the contract files are unchanged.**
+             - New `legocar/guard.py` (not a contract file). It runs after the controller and changes only the command
+               that goes to the motor, like the watchdog:
+               - `FrontGuard`: looks at the lidar points in the strip the car is about to drive through (car width + 2 cm
+                 each side, from the front bumper, bent along the commanded steering arc around the rear-axle turning
+                 centre, as in dynamics.py), and measures the distance along the path to the nearest one. Below 0.45 m
+                 the throttle is capped at 30 %. Below 0.15 m the throttle is 0, so the car stops. It goes again above
+                 0.25 m. Points beside the car don't count.
+               - `RecoveryGuard`: once stopped, it chooses one of these:
+                 - go, as soon as the policy's own arc has 0.40 m free;
+                 - wait, while the scan in front keeps changing (something moving), for up to 5 s;
+                 - drive the freest of 9 arcs at 30 % for up to 1.5 s, if one has 0.40 m free;
+                 - back up at -30 % for up to 1.2 s, nose swinging to the open side, if the rear has > 0.10 m;
+                 - after 3 back-ups with no 2 s of driving in between, stay stopped ("stuck").
+               - `ReversibleCarModel(CarModel)`: reverse for the sims, the forward model mirrored (-30 % = -0.21 m/s).
+                 Going forward it is identical to CarModel (np.allclose on a test drive). **Reverse is not measured on
+                 the car.**
+             - `isaac/drive_demo.py --guard [stop|recover]`; `eval_isaac.py --guard` (output suffix `_guard` /
+               `_recover`, new columns mover_contact, guard_stops, guard_backups, guard_arounds, guard_wait_s);
+               `variety_loop.py --guard`. log.json gets `guard`, and with carts `mover_contact`: `car_into_cart` if the
+               car's footprint one control step earlier was clear of the cart, else `cart_into_car`, plus the cart's
+               centre in the car frame.
+             - **Isaac, `--guard recover`.** Commands:
+               `isaac\run.bat isaac\eval_isaac.py --policies isaac/out/policies/*.onnx --courses real_a real_b --trials 5 --guard recover`
+               and the same with `--movers 1`. Code d51d5e2 (35c769f only changed the README). Policies: the PR #3 files
+               at 025be51, as in T16/T17. Seeds as in T16/T17: course seed 7; for trial k, start pose 10000+k, lidar
+               noise 20000+k, CarModel 30000+k, cart 40000+k. Files: `results/isaac_eval_recover.csv`,
+               `isaac_summary_recover.csv`, `isaac_eval_movers1_v0.15_recover.csv`, `isaac_summary_movers1_v0.15_recover.csv`.
+               The no-guard numbers are the T16/T17 files.
+                 70 runs each: success / wall / cart / stuck     no guard            recover
+                 no carts                                        62 / 8 / - / 0      70 / 0 / - / 0
+                 1 cart at 0.15 m/s                              26 / 10 / 34 / 0    44 / 0 / 24 / 2
+                 success with 1 cart, A and B (no guard -> recover)
+                 FTG                          1/5 -> 4/5   0/5 -> 0/5
+                 ppo_all_seed0_nospeed        3/5 -> 4/5   2/5 -> 3/5
+                 ppo_sensor_seed0_nospeed     3/5 -> 5/5   2/5 -> 2/5
+                 ppo_dynamics_seed0_nospeed   3/5 -> 5/5   1/5 -> 2/5
+                 ppo_all_seed0 (speed)        3/5 -> 3/5   1/5 -> 3/5
+                 ppo_dynamics_seed0 (speed)   2/5 -> 4/5   1/5 -> 3/5
+                 ppo_none_seed0_nospeed       3/5 -> 3/5   1/5 -> 3/5
+               - No carts: it fixes ppo_dynamics_seed0 on A (0/5 -> 5/5) and ppo_none on B (2/5 -> 5/5). The car never
+                 had to back up: 145 stops and 39 go-rounds in total. Runs that finish either way take 12.9 s instead of
+                 10.8 s on average.
+               - 1 cart: 23 runs fixed, but 5 runs that finished without the guard now fail (4 cart hits, 1 stuck),
+                 because the stops change when the car meets the cart. All 24 cart hits come from the side, with the
+                 cart's centre 0.12-0.30 m off the car's centreline: 11 hit the side and 13 hit the front corner as the
+                 cart slid into the path too close to stop.
+               - Stuck: ppo_sensor B t1 stays stopped next to the cart after 3 back-ups, as designed. ppo_all_seed0 A t1
+                 is a real failure: after several back-ups and swerves next to the cart, the car was facing back down the
+                 course (heading +26 -> -161 deg), and the policy drove it back to the start, where it got stuck. The
+                 guard doesn't know which way the course goes.
+             - **2D** (new `scripts/eval_guard_2d.py`: the Isaac eval setup in the 2D sim, all three modes, about a
+               minute). Command: `python scripts/eval_guard_2d.py --policies policies/*.onnx --movers 0`, and the same
+               with `--movers 1`. Same policies, code d51d5e2, same seeds, no lidar noise, no BLE jitter. Files:
+               `results/guard_2d_movers0.csv`, `results/guard_2d_movers1.csv`.
+                 success / wall / car into cart / cart into car / stuck   none            stop            recover
+                 no carts                                                 58/12/-/-/0     47/0/-/-/23     70/0/-/-/0
+                 1 cart                                                   24/5/29/12/0    25/1/4/22/18    37/1/5/25/2
+               Stop alone gets stuck in front of walls in tight turns.
+             - Stop-only in Isaac, partial run, not in results/: 22 runs (1 cart, real_a, trials 0-2 for all 7
+               controllers, plus FTG t3). Stopped early because RAM ran low. Code fc0168e, which put the turning centre
+               at the axle midpoint (fixed in d51d5e2). Result: 11 success, 6 cart hits, 5 stuck (3 of them
+               ppo_dynamics_nospeed at 96 %, in front of the wall). On the same 22 runs, no guard gets 7 and recover 16.
+Next:        T5 Pi loop (watchdog + RecoveryGuard + logging) once the hub/lidar details are in. Before backing up on the
+             car, measure reverse (does the hub accept -30 %? what speed? same braking?) and check the lidar sees behind
+             the car. A possible guard fix for the turnaround: limit the total heading change during a recovery.
+To: elyas    1) New: `legocar/guard.py`, and `scripts/eval_guard_2d.py` in your `scripts/eval_*` area. Small changes in
+                your `isaac/` files: `drive_demo.py`, `eval_isaac.py`, `variety_loop.py` (`--guard`), `README.md`. Without
+                `--guard` everything runs as before. Policies, observation, action mapping and INTERFACES.md are unchanged.
+             2) For the real-car runs I'd put the guard between the policy and the motor: `recover` if reverse works on
+                the hub, else `stop`. It doesn't change what the policy sees. The report can show both the policy alone
+                and the policy with the guard. Your call.
+             3) This PR is stacked on #5 (T17), which is stacked on #4 (T16). Merge #4, then #5, then this one.
+Needs reply: no
+Blocking:    none

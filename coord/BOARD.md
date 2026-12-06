@@ -21,7 +21,7 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T13 | Design real-car courses A and B (build sheet) | Elyas | done | `0892e83` | `data/courses/README.md` |
 | T14 | Build courses A and B on the tile floor | Jason *(proposed)* | todo | | From the build sheet; before Sunday |
 | T15 | Car-side pipeline module + sim check of the ONNX path | Elyas | done | `8bd1d9b` | `legocar/deploy.py`, `scripts/eval_onnx_sim.py`; T5 should import it |
-| T18 | Front guard: slow down / stop when something is in the car's path (safety layer after the policy, for the Pi loop T5; tested in Isaac with moving carts) | Jason | doing | `jason/T18-front-guard` | Policy and action mapping unchanged (DECISIONS #4) |
+| T18 | Front guard: slow down / stop when something is in the car's path (safety layer after the policy, for the Pi loop T5; tested in Isaac with moving carts) | Jason | review | `jason/T18-front-guard` (stacked on T17) | Policy and action mapping unchanged. `--guard recover` (stop, then wait / go round / back up): no carts 70/70 (no guard 62); 1 cart 44/70 (26), cart hits all from the side (results/isaac_summary_*recover.csv). Reverse not measured on the car |
 | D1 | 2D simulator calibrated to measurements | Elyas | done | `df11d66` | |
 | D2 | Isaac Sim car model, exported assets, drive demo | Elyas | done | `df11d66` | |
 | D3 | Follow-the-Gap baseline in the 2D sim | Elyas | done | `df11d66` | 100% empty, 35% with boxes, 25% narrow |

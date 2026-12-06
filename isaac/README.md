@@ -192,6 +192,22 @@ a minute. On real_a/real_b, 7 controllers × 5 trials (success / wall / car into
 `stop` on its own gets stuck in front of walls in tight turns. Neither mode can prevent a cart
 moving into the car's side.
 
+In Isaac (`eval_isaac.py ... --trials 5 [--movers 1] --guard recover`, same 7 × 2 × 5 runs;
+success / wall / cart / stuck):
+
+| | no guard | recover |
+|---|---|---|
+| no carts | 62 / 8 / – / 0 | 70 / 0 / – / 0 |
+| 1 cart at 0.15 m/s | 26 / 10 / 34 / 0 | 44 / 0 / 24 / 2 |
+
+Without carts the car never had to back up. The guard stopped it 145 times and steered round 39
+times, and runs that finished either way took 12.9 s instead of 10.8 s on average. With a cart,
+in all 24 cart hits the cart came from the side, with its centre 0.12–0.30 m off the car's
+centreline: 11 hit the car's side, and 13 hit the front corner as the cart slid into the path
+too close to stop. One of the two stuck runs is a failure of a different kind: after several
+back-ups and swerves beside the cart the car was facing back down the course, and the
+policy drove it back to the start. The guard doesn't know which way the course goes.
+
 ### Open the scene in the Isaac Sim app
 
 Each run writes `isaac/assets/scene_<course>_<seed>.usda`. To explore it interactively:
