@@ -18,11 +18,12 @@ from __future__ import annotations
 import numpy as np
 
 # The cart model and its placement live in legocar/movers.py, shared with the 2D training env.
-from legocar.movers import CART, WALL_GAP, Mover, all_segments, place_movers  # noqa: F401
+from legocar.movers import CART, WALL_GAP, Mover, Walker, all_segments, place_movers, place_walkers  # noqa: F401
 
 
 def author_movers(stage, movers: list[Mover], root: str = "/World/Movers") -> list:
-    """Kinematic carts in the Isaac stage. Returns each cart's translate op, to move it every physics step."""
+    """Kinematic carts in the Isaac stage (crossing Movers and hallway Walkers). Returns each cart's
+    (translate op, rotateXYZ op), to move and turn it every physics step."""
     from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics
 
     from usd_helpers import box, cylinder, hex_color, preview_material, set_xform
@@ -40,7 +41,7 @@ def author_movers(stage, movers: list[Mover], root: str = "/World/Movers") -> li
         p = f"{root}/cart_{k}"
         prim = UsdGeom.Xform.Define(stage, p).GetPrim()
         c = m.center(0.0)
-        set_xform(prim, (c[0], c[1], 0.0), rot_deg_xyz=(0, 0, np.degrees(m.heading)))
+        set_xform(prim, (c[0], c[1], 0.0), rot_deg_xyz=(0, 0, np.degrees(m.heading_at(0.0))))
         rb = UsdPhysics.RigidBodyAPI.Apply(prim)
         rb.CreateKinematicEnabledAttr(True)
         # visuals: dolly with casters, box on top with tape and a hazard stripe so it reads as "moving"
@@ -56,5 +57,6 @@ def author_movers(stage, movers: list[Mover], root: str = "/World/Movers") -> li
         UsdGeom.Imageable(col.GetPrim()).MakeInvisible()
         UsdPhysics.CollisionAPI.Apply(col.GetPrim())
         PhysxSchema.PhysxCollisionAPI.Apply(col.GetPrim()).CreateContactOffsetAttr(0.003)
-        ops.append(UsdGeom.Xformable(prim).GetOrderedXformOps()[0])   # the translate op set_xform added first
+        xops = UsdGeom.Xformable(prim).GetOrderedXformOps()           # set_xform: translate, then rotateXYZ
+        ops.append((xops[0], xops[1]))
     return ops

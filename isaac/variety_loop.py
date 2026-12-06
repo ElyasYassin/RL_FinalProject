@@ -29,11 +29,11 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-COURSES = ("train", "narrow", "tight", "real_a", "real_b")
+COURSES = ("train", "narrow", "tight", "real_a", "real_b")     # also: hallway (--courses hallway)
 FLOORS = ("vct", "checker", "concrete", "wood", "carpet", "asphalt")
 MOVERS = (0, 1, 2, 3)
 MOVER_P = (0.2, 0.35, 0.3, 0.15)
-KEYS = ["episode", "controller", "course", "course_seed", "floor", "movers", "movers_placed", "mover_speed", "trial",
+KEYS = ["episode", "controller", "course", "course_seed", "floor", "movers", "movers_placed", "mover_speed", "walkers", "walker_speed", "trial",
         "result", "hit_mover", "hit_part", "progress", "sim_time_s", "mean_speed_mps", "dev_mean_m", "guard_stops"]
 
 
@@ -49,6 +49,14 @@ def sample(seed: int, k: int, courses, floors) -> dict:
     }
 
 
+def sample_walkers(seed: int, k: int, max_walkers: int) -> dict:
+    """Walkers come from their own stream, so --walkers doesn't change the other conditions of episode k."""
+    if max_walkers <= 0:
+        return {"walkers": 0, "walker_speed": 0.18}
+    rng = np.random.default_rng([seed, k, 7])
+    return {"walkers": int(rng.integers(1, max_walkers + 1)), "walker_speed": round(float(rng.uniform(0.10, 0.25)), 3)}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--policies", nargs="*", default=["policies/ppo_all_seed0_nospeed.onnx"], help="ONNX files or globs")
@@ -61,6 +69,8 @@ def main():
                     help="front guard after every controller (drive_demo.py --guard)")
     ap.add_argument("--hold", type=float, default=4.0, help="with --gui: seconds the result stays up")
     ap.add_argument("--courses", nargs="+", default=list(COURSES))
+    ap.add_argument("--walkers", type=int, default=0, help="1..N carts per episode walking along the corridor (T20)")
+    ap.add_argument("--no-crossing", action="store_true", help="no crossing carts (with --walkers: walkers only)")
     ap.add_argument("--floors", nargs="+", default=list(FLOORS))
     ap.add_argument("--out", default=str(HERE / "out" / "variety"))
     ap.add_argument("--csv", default=str(ROOT / "results" / "isaac_variety.csv"))
@@ -84,19 +94,24 @@ def main():
             w.writeheader()
         counts = {}
         for k in (itertools.count(a.start) if a.episodes <= 0 else range(a.start, a.start + a.episodes)):
-            cfg = sample(a.seed, k, a.courses, a.floors)
+            cfg = sample(a.seed, k, a.courses, a.floors) | sample_walkers(a.seed, k, a.walkers)
+            if a.no_crossing:
+                cfg["movers"] = 0
             name, pol = ctrls[k % len(ctrls)]
-            out = Path(a.out) / f"ep{k:04d}_{cfg['course']}_{cfg['floor']}_m{cfg['movers']}_{name}"
+            out = Path(a.out) / (f"ep{k:04d}_{cfg['course']}_{cfg['floor']}_m{cfg['movers']}"
+                                 + (f"_w{cfg['walkers']}" if cfg["walkers"] else "") + f"_{name}")
             out.mkdir(parents=True, exist_ok=True)
             cmd = [sys.executable, str(HERE / "drive_demo.py"), "--course", cfg["course"], "--seed", str(cfg["course_seed"]),
                    "--floor", cfg["floor"], "--movers", str(cfg["movers"]), "--mover-speed", str(cfg["mover_speed"]),
+                   "--walkers", str(cfg["walkers"]), "--walker-speed", str(cfg["walker_speed"]),
                    "--trial", str(k), "--out", str(out),
                    "--assets-dir", str(Path(a.out) / "_assets")]     # own USD files: safe beside an eval run
             cmd += ["--controller", "policy", "--policy", pol] if pol else ["--controller", "ftg"]
             cmd += ["--gui", "--hold", str(a.hold), "--gui-wait", "3"] if a.gui else ["--no-render"]
             cmd += ["--guard", a.guard] if a.guard else []
             print(f"[loop] episode {k}: {name} | course {cfg['course']} (seed {cfg['course_seed']}) | floor {cfg['floor']}"
-                  f" | {cfg['movers']} moving cart(s) at {cfg['mover_speed']} m/s", flush=True)
+                  f" | {cfg['movers']} moving cart(s) at {cfg['mover_speed']} m/s"
+                  + (f" | {cfg['walkers']} walking cart(s) at {cfg['walker_speed']} m/s" if cfg["walkers"] else ""), flush=True)
             t0 = time.time()
             with open(out / "stdout.txt", "w") as fo:     # a file, not a pipe (see eval_isaac.py)
                 subprocess.run(cmd, stdout=fo, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=ROOT)

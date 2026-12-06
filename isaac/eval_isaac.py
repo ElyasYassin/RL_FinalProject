@@ -33,13 +33,16 @@ def main():
     ap.add_argument("--no-ftg", action="store_true")
     ap.add_argument("--movers", type=int, default=0, help="moving carts per course (drive_demo.py --movers)")
     ap.add_argument("--mover-speed", type=float, default=0.15)
+    ap.add_argument("--walkers", type=int, default=0, help="carts walking along the corridor (drive_demo.py --walkers)")
+    ap.add_argument("--walker-speed", type=float, default=0.18)
     ap.add_argument("--guard", nargs="?", const="stop", default=None, choices=("stop", "recover"),
                     help="front guard after every controller (drive_demo.py --guard)")
     ap.add_argument("--out", default=str(HERE / "out" / "eval"))
     ap.add_argument("--results", default=str(ROOT / "results"))
     a = ap.parse_args()
 
-    suffix = (f"_movers{a.movers}_v{a.mover_speed:g}" if a.movers else "") + {None: "", "stop": "_guard", "recover": "_recover"}[a.guard]
+    suffix = (f"_movers{a.movers}_v{a.mover_speed:g}" if a.movers else "") + (
+        f"_walkers{a.walkers}_v{a.walker_speed:g}" if a.walkers else "") + {None: "", "stop": "_guard", "recover": "_recover"}[a.guard]
     pols = sorted({p for g in a.policies for p in glob.glob(g)})
     ctrls = ([] if a.no_ftg else [("ftg", None)]) + [(Path(p).stem, p) for p in pols]
     rows = []
@@ -51,6 +54,7 @@ def main():
                 out = Path(a.out) / f"{course}_{name}{suffix}_t{trial}"
                 cmd = [sys.executable, str(HERE / "drive_demo.py"), "--course", course, "--trial", str(trial),
                        "--no-render", "--out", str(out), "--movers", str(a.movers), "--mover-speed", str(a.mover_speed),
+                       "--walkers", str(a.walkers), "--walker-speed", str(a.walker_speed),
                        "--assets-dir", str(Path(a.out) / "_assets")]     # own USD files: safe beside other runs
                 cmd += ["--controller", "policy", "--policy", pol] if pol else ["--controller", "ftg"]
                 cmd += ["--guard", a.guard] if a.guard else []
