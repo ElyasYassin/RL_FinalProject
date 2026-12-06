@@ -183,3 +183,70 @@ To: elyas    1) New: `legocar/guard.py`, and `scripts/eval_guard_2d.py` in your 
              3) This PR is stacked on #5 (T17), which is stacked on #4 (T16). Merge #4, then #5, then this one.
 Needs reply: no
 Blocking:    none
+
+## 2026-12-06 13:25 — T18 update (wheel hits count, guard v3), T19 (PPO retrained with carts: no clear gain), T20 (hallway walkers)
+Done:        Three branches, each stacked on the one before: `jason/T18-front-guard` (PR #6) -> `jason/T19-train-movers`
+             -> `jason/T20-walkers`. **Contract files unchanged** (params.py, obs.py, ftg.py, dynamics.py, INTERFACES.md).
+             - **T18, wheel contacts count** (Jason saw a rear wheel push a box and the run still count as a success).
+               Isaac's wheel colliders are spheres reaching 0.126 m sideways, 3 cm past the 0.35 x 0.19 m rectangle that
+               pass/fail used, and contacts were checked every 0.1 s. Now a run fails when the rectangle OR a wheel
+               touches, checked every physics step (new `isaac/footprint.py`, numpy only; log.json gets `hit_part`).
+               Old result files are kept as they were. Details and tables: `results/wheels/README.md`.
+             - **T18, guard v3** (commit 228600a): the guard sweeps the whole car outline (with Isaac's wheels as circles)
+               along the arc; "something is moving" now compares medians of 3 scans with a noise-scaled threshold (the
+               old single-scan check read lidar noise as movement and waited ~4 s at most stops); a steering assist opens
+               the arc a little instead of stopping when the policy cuts a corner; back-ups swing the nose towards the
+               policy's turn. 2D, wheels count, datasheet lidar noise, real_a/real_b, 8 controllers x 5 trials:
+                 success / wall / car into cart / cart into car / stuck    no guard        guard v3
+                 no carts                                                  37/43/0/0/0     80/0/0/0/0
+                 1 cart at 0.15 m/s                                        17/23/33/7/0    45/0/0/30/5
+               Command: `python scripts/eval_guard_2d.py --policies <PR #3 onnx> <T19 interim onnx> --movers {0,1}
+               --isaac-wheels --lidar-noise --modes none recover` (seeds in the script docstring). Files:
+               `results/wheels/guard_2d_movers{0,1}_wheels_noise_v3.csv`.
+             - **T19, PPO retrained with moving carts and a 3 cm collision margin** (Jason asked for training after the
+               overnight Isaac loop, which only replayed policies). New opt-in env options, **off by default, env
+               bit-identical when off**: `LegoCarEnv(movers=(lo, hi), mover_speed=(0.08, 0.25), collision_margin=m)`;
+               `scripts/train_policy.py --movers LO HI --mover-speed LO HI --collision-margin M` (name suffixes `_carts`,
+               `_margin3cm`); `run_episodes(..., env_kwargs=)` and `ValidationCallback(..., env_kwargs)` so validation
+               uses the same env. Moving-cart geometry moved from `isaac/movers.py` to `legocar/movers.py` (numpy only;
+               isaac/movers.py imports it). New `scripts/eval_carts_2d.py` (ONNX policies on held-out 2D courses with
+               and without carts / margin).
+               Runs (commit 5b670a6, your PPO settings, 3M steps, seed 0, no speed, `--vec subproc`, 67 min each):
+               `--dr all --no-speed --movers 0 2 --collision-margin 0.03` and the same with `--dr sensor`. Best val 50%
+               (30 episodes, carts + margin) at 2.6M for both. Exported best.zip -> `policies/ppo_{all,sensor}_seed0_
+               nospeed_carts_margin3cm.onnx` (on the T19 branch).
+               Held-out test, no guard, 50 episodes per cell, seeds 100000+ (`results/t19/README.md`): **no clear gain**.
+               Every T19 number is within ~10 points of the best tier-A policy in that cell (1 s.e. ~7 points). Best
+               case: ppo_all T19 on real_b with a cart and the 3 cm margin, 16% vs at most 8% for tier A. Without the
+               guard every policy still fails most episodes with crossing carts. Two ablations (carts only, margin
+               only) were still training at the time of writing; I'll add them.
+             - **T20, hallway walkers** (Jason asked for carts that walk back and forth like a person in a hallway).
+               `legocar/movers.py` `Walker`: a cart walking along the corridor between two points 1.5-2.5 m apart at
+               constant speed, turning round at the ends, following curves, keeping to one side with >= 0.40 m free on
+               the other. **Blind: it doesn't stop for the car.** New `hallway` preset in `legocar/courses.py`
+               (1.0-1.2 m wide, 9-12 m). Opt-in everywhere: `LegoCarEnv(walkers=(lo, hi), walker_speed=)`, drive_demo /
+               eval_isaac `--walkers N --walker-speed V` (seed 50000+trial), variety_loop `--walkers N --no-crossing`,
+               eval_guard_2d `--walkers N --course-seed S`. Env bit-identical with walkers off (all 4 dr modes).
+               2D, 4 hallways x 8 controllers x 6 trials, 2 walkers at 0.18 m/s, wheels count, lidar noise:
+                 success / wall / car into cart / cart into car / timeout   no guard          guard v3
+                 192 runs                                                   55/14/90/33/0     77/0/0/112/3
+               Head-on walkers are the hard case: the guard assumes obstacles stand still, stops at an angle in the
+               walker's lane, and the walker walks into it. An attempt to fix it (assist below the stop distance +
+               "dodge" when something comes closer) gave 74/192 with walkers and 37/80 vs 45/80 with one crossing cart, so
+               it is dropped (kept as `results/walkers/dodge_dropped.patch`). Details: `results/walkers/README.md`.
+               Isaac: walkers load as kinematic bodies and follow the corridor; live hallway loop with the T19 ppo_all
+               model + guard: 4/4 successes in the first episodes.
+Next:        Ablation results into results/t19. Possibly: train with walkers (`--walkers` would need the same flag in
+             train_policy.py as `--movers`), or a guard that predicts where moving obstacles go. T5 Pi loop when the
+             hub/lidar details are in. Reverse on the real car is still not measured.
+To: elyas    1) T19/T20 touch your files, all behind opt-in flags with defaults unchanged: `legocar/env.py` (movers,
+                mover_speed, collision_margin, walkers, walker_speed; `_segments_now()`, `_footprint()`, info hit_mover /
+                n_movers, render draws carts), `legocar/courses.py` (new `hallway` preset only), `scripts/train_policy.py`
+                (flags above), `train/common.py` and `train/sb3_utils.py` (`env_kwargs` passthrough), new
+                `scripts/eval_carts_2d.py`, `isaac/` (drive_demo, eval_isaac, variety_loop, movers, new footprint.py).
+                Your tier-A training command gives the same env as before; I checked bit-identity with everything off.
+             2) Pass/fail in Isaac now counts the wheel colliders (3 cm wider than the rectangle). If the report compares
+                Isaac numbers, use the new files (results/wheels/) or say which rule each table uses.
+             3) Merge order: #4 (T16), #5 (T17), #6 (T18), then the T19 PR, then T20. Each is stacked on the one before.
+Needs reply: no
+Blocking:    none
