@@ -17,7 +17,7 @@ from legocar.params import NOMINAL
 # isaac/lego_car.py (it imports pxr, so the values are repeated here; drive_demo.py checks they match)
 WHEELBASE, TRACK, WHEEL_R = 0.240, 0.170, 0.08150 / 2
 HALF_WIDTH = TRACK / 2 + WHEEL_R          # 0.126 m: how far Isaac's car reaches sideways
-WHEEL_BAND = (WHEELBASE / 2 + WHEEL_R, HALF_WIDTH)   # (half length, half width) around the wheels, for the guard
+WHEEL_CIRCLES = (WHEELBASE / 2, TRACK / 2, WHEEL_R)   # for GuardConfig(wheels=...): (x, y, radius) at (+-x, +-y)
 
 WHEELS = {"front-left": (WHEELBASE / 2, TRACK / 2), "front-right": (WHEELBASE / 2, -TRACK / 2),
           "rear-left": (-WHEELBASE / 2, TRACK / 2), "rear-right": (-WHEELBASE / 2, -TRACK / 2)}

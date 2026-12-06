@@ -157,7 +157,7 @@ def make_guard(p):
     """The guard protects Isaac's car as it is: its wheel colliders reach 0.126 m sideways."""
     if not args.guard:
         return None
-    return {"stop": FrontGuard, "recover": RecoveryGuard}[args.guard](p, GuardConfig(wheels=footprint.WHEEL_BAND))
+    return {"stop": FrontGuard, "recover": RecoveryGuard}[args.guard](p, GuardConfig(wheels=footprint.WHEEL_CIRCLES))
 
 
 def car_model_class():
@@ -420,7 +420,7 @@ def main():
                 st, thr, ginfo = guard(st, thr, RAW_OFFSETS, raw, state["t"])
                 gs = ginfo["state"] + (f" ({ginfo['reason']})" if ginfo.get("reason") else "")
                 guard_steps[ginfo["state"]] = guard_steps.get(ginfo["state"], 0) + 1
-                quiet = {"go", "slow"}
+                quiet = {"go", "slow", "assist"}
                 if gs != state.get("guard_state") and not (gs in quiet and state.get("guard_state", "go") in quiet):
                     j = ginfo["index"]
                     print(f"[demo] guard {gs} at t={state['t']:.1f}s: steer {st:+.2f}, throttle {thr:+.0f} %, path free "

@@ -15,7 +15,10 @@ FrontGuard (slow and stop):
 - nearer than stop_m:  throttle 0, so the car stops (the hub brakes at about 2.6-2.9 m/s^2);
 - once stopped, it moves again only when the nearest point is farther than resume_m.
 
-RecoveryGuard (FrontGuard, then chooses what to do once stopped):
+RecoveryGuard (FrontGuard, plus steering assist, then chooses what to do once stopped):
+- assist:  while moving, if the policy's arc has less than slow_m free (but at least stop_m) and an
+           arc within assist_steps of its steering has route_m, drive that one at 30 % instead of
+           stopping: opening a turn a little rather than stopping each time the policy cuts a corner;
 - wait:    while the scan in front keeps changing (something moving: a person, a cart), up to
            wait_moving_s; a still blockage gets wait_static_s for the policy to steer away itself;
 - go:      as soon as the policy's own arc has route_m of free path;
@@ -46,6 +49,7 @@ same way backwards. ReversibleCarModel below mirrors the forward model as a plac
 
 from __future__ import annotations
 
+import warnings
 from collections import deque
 from dataclasses import dataclass
 
@@ -60,10 +64,10 @@ THROTTLE_MIN = 30.0   # % (coord/INTERFACES.md: the policy's lowest throttle)
 @dataclass(frozen=True)
 class GuardConfig:
     margin_m: float = 0.02    # added to the car's half-width on each side
-    wheels: tuple[float, float] | None = None   # (half length, half width) of a band around the wheels that
-                                                # sticks out past the body: None on the real car (the 0.19 m
-                                                # width includes the tyres); Isaac (0.161, 0.126): its wheel
-                                                # colliders are spheres reaching past the tyres
+    wheels: tuple[float, float, float] | None = None   # (x, y, radius) of wheel colliders that stick out past
+                                                       # the body, at (+-x, +-y) from the reference point: None
+                                                       # on the real car (the 0.19 m width includes the tyres);
+                                                       # Isaac (0.12, 0.085, 0.04075): spheres reaching 0.126 m
     step_m: float = 0.01      # the outline is moved along the arc in steps of this length
     slow_m: float = 0.45      # free path below this (from the bumper): throttle capped at THROTTLE_MIN
     stop_m: float = 0.15      # below this: throttle 0
@@ -76,8 +80,10 @@ class GuardConfig:
     moving_near_m: float = 1.5
     moving_hold_s: float = 1.0    # movement seen within this time counts as still moving
     settle_s: float = 0.3         # after stopping, scans this young are not compared (the car is still braking)
+    moving_sigmas: float = 3.5    # a beam must change by this many times the lidar's noise (params.lidar_sigma) too
     wait_moving_s: float = 5.0    # wait at most this long for something moving to clear
-    wait_static_s: float = 0.8    # a still blockage: give the policy this long to steer away first
+    wait_static_s: float = 1.0    # a still blockage: give the policy this long to steer away first (the
+                                  # movement check needs about 0.9 s of scans after the stop to decide)
     around_s: float = 1.5         # drive the free arc at most this long, then hand back to the policy
     backup_s: float = 1.2         # back up at most this long per attempt (about 0.2 m at 30 %)
     rear_stop_m: float = 0.10     # stop backing up when something is this close behind the rear bumper
@@ -85,6 +91,7 @@ class GuardConfig:
     max_backups: int = 3          # in a row; then wait ("stuck")
     progress_s: float = 2.0       # driving this long without a stop resets the back-up count
     arcs: int = 9                 # candidate steering values from -1 to 1
+    assist_steps: tuple = (0.15, 0.3, 0.45, 0.6)   # steering assist: try the policy's steer +- these
 
 
 class FrontGuard:
@@ -92,7 +99,7 @@ class FrontGuard:
         self.p, self.cfg = params, cfg
         self.hw = params.width / 2
         self.half_w = self.hw + cfg.margin_m
-        self.wl, self.ww = cfg.wheels if cfg.wheels else (0.0, 0.0)   # wheel band, centred on the reference point
+        self.wheels = cfg.wheels                # extra wheel circles (Isaac), or None
         self.front = params.length / 2          # each bumper, from the body centre
         self.bx = params.body_x_offset          # body centre, ahead of the reference point
         self.half_wb = params.wheelbase / 2     # the car turns about a point on the rear-axle line
@@ -120,7 +127,8 @@ class FrontGuard:
         m = self.cfg.margin_m
         in_body = self._inside(px - self.bx, px, py, 0.0)
         in_margin = self._inside(px - self.bx, px, py, m) & ~in_body
-        reach = self.front + abs(self.bx) + self.cfg.look_m + max(self.half_w, self.ww + m)
+        side = max(self.hw, (self.wheels[1] + self.wheels[2]) if self.wheels else 0.0) + m
+        reach = self.front + abs(self.bx) + self.cfg.look_m + side
         keep = ~in_body & (px * px + py * py < reach * reach)
         if not keep.any():
             return float("inf"), None
@@ -150,11 +158,14 @@ class FrontGuard:
         return float(i * self.cfg.step_m), int(idx[j])
 
     def _inside(self, x_body, x_ref, y, margin):
-        """Inside the car's outline: the body rectangle (x_body from the body centre) or, if set, the
-        wheel band (x_ref from the reference point), each widened by margin on both sides."""
+        """Inside the car's outline: the body rectangle (x_body from the body centre) or, if set, one of
+        the wheel circles (x_ref from the reference point), each widened by margin."""
         inside = (np.abs(x_body) <= self.front) & (np.abs(y) < self.hw + margin)
-        if self.ww > self.hw:
-            inside |= (np.abs(x_ref) <= self.wl) & (np.abs(y) < self.ww + margin)
+        if self.wheels:
+            wx, wy, wr = self.wheels
+            ay = np.abs(y) - wy
+            rr = (wr + margin) ** 2
+            inside |= ((x_ref - wx) ** 2 + ay * ay < rr) | ((x_ref + wx) ** 2 + ay * ay < rr)
         return inside
 
     def path_distance(self, angles, ranges, steer: float, backward: bool = False) -> float:
@@ -191,7 +202,8 @@ class RecoveryGuard(FrontGuard):
         self.back_steer = 0.0
         self.t_moved = -np.inf
         self.hist: deque = deque(maxlen=16)
-        self.counts = {"wait": 0, "around": 0, "back": 0}
+        self.counts = {"wait": 0, "around": 0, "back": 0, "assist": 0}
+        self._assisting = False
 
     def _enter(self, mode: str, t: float) -> None:
         self.mode, self.t_mode = mode, t
@@ -202,18 +214,44 @@ class RecoveryGuard(FrontGuard):
             self.t_moved = -np.inf
 
     def _moving(self, t: float, angles, ranges) -> bool:
-        """Has the scan in front changed in the last moving_hold_s? Only valid with the car standing."""
-        r = np.nan_to_num(np.asarray(ranges, dtype=np.float64), nan=0.0)
+        """Has the scan in front changed in the last moving_hold_s? Only valid with the car standing.
+
+        Single scans differ by lidar noise alone (1-2 cm std on the STL-19P), so comparing two of them
+        saw movement at nearly every stop. Instead: the median of the last 3 scans against the median
+        of 3 scans at least 0.25 s older; a beam counts if it changed by more than moving_m and
+        moving_sigmas x the noise at that range, and it takes moving_beams neighbouring beams."""
+        r = np.asarray(ranges, dtype=np.float64)
+        r = np.where(np.isfinite(r) & (r > 0), r, np.nan)
         if t - self.t_mode >= self.cfg.settle_s:
             self.hist.append((t, r))
-            old = [h for h in self.hist if t - h[0] >= 0.45]
-            if old:
-                r0 = old[-1][1]
-                near = np.minimum(r, r0)
-                front = (np.cos(np.asarray(angles)) > 0) & (r > 0) & (r0 > 0) & (near < self.cfg.moving_near_m)
-                if int((np.abs(r - r0)[front] > self.cfg.moving_m).sum()) >= self.cfg.moving_beams:
+        if len(self.hist) >= 5:
+            recent = list(self.hist)[-3:]
+            old = [h for h in self.hist if h[0] <= recent[0][0] - 0.25][-3:]
+            if len(old) >= 2:
+                with warnings.catch_warnings():               # all-NaN beams (no return) stay NaN
+                    warnings.simplefilter("ignore", RuntimeWarning)
+                    r1 = np.nanmedian(np.stack([h[1] for h in recent]), axis=0)
+                    r0 = np.nanmedian(np.stack([h[1] for h in old]), axis=0)
+                near = np.fmin(r1, r0)
+                ok = np.isfinite(r1) & np.isfinite(r0) & (np.cos(np.asarray(angles)) > 0) & (near < self.cfg.moving_near_m)
+                thr = np.maximum(self.cfg.moving_m, self.cfg.moving_sigmas * self.p.lidar_sigma(np.nan_to_num(near)))
+                ch = ok & (np.abs(r1 - r0) > thr)
+                # moving_beams neighbouring beams (the scan wraps around)
+                run = ch.copy()
+                for k in range(1, self.cfg.moving_beams):
+                    run &= np.roll(ch, -k)
+                if run.any():
                     self.t_moved = t
         return t - self.t_moved <= self.cfg.moving_hold_s
+
+    def assist(self, angles, ranges, steer: float) -> float | None:
+        """The steering nearest to the policy's (within assist_steps) whose arc has route_m free, or None."""
+        for dstep in self.cfg.assist_steps:
+            for sgn in (1.0, -1.0):
+                s_alt = float(np.clip(steer + sgn * dstep, -1.0, 1.0))
+                if s_alt != steer and self.path_distance(angles, ranges, s_alt) >= self.cfg.route_m:
+                    return s_alt
+        return None
 
     def best_arc(self, angles, ranges) -> tuple[float, float, int]:
         """(steer, free path) of the freest candidate arc, and the side with more room (+1 left, -1 right)."""
@@ -234,6 +272,16 @@ class RecoveryGuard(FrontGuard):
         info = {"d_path": d, "index": j, "reason": ""}
 
         if self.mode in ("go", "slow"):
+            if c.stop_m <= d < c.slow_m:
+                s_alt = self.assist(angles, ranges, steer)
+                if s_alt is not None:
+                    if not self._assisting:
+                        self.counts["assist"] += 1
+                    self._assisting, self.mode = True, "slow"
+                    if t - self.t_go > c.progress_s:
+                        self.backups = 0
+                    return s_alt, THROTTLE_MIN, {**info, "state": "assist"}
+            self._assisting = False
             if d < c.stop_m:
                 self.n_stops += 1
                 self._enter("wait", t)
