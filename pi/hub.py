@@ -1,26 +1,29 @@
-"""BLE link to the LEGO hub running the team's Pybricks program. Needs bleak.
+"""BLE link to the LEGO hub running the team's Pybricks program (pi/hub_program.py). Needs bleak.
 
-Protocol, taken from the working Pi scripts in ~/Lego (lego_bridge_real.py, test_drive.py):
+Protocol (the team's program, unchanged in pi/hub_program.py; Pi side as in ~/Lego/lego_bridge_real.py):
 - the hub advertises as "Pybricks Hub"; one characteristic, PYBRICKS_CHAR, carries both directions;
-- commands: write b"\\x06" + ASCII, 4 characters: "f050" forward at 50 %, "b030" backward at 30 %,
-  "f000" stop, "l045" / "r045" steer left / right 45, "l000" straight;
-- notifications: b"\\x01" + text. "rdy" once the hub program is running (after the hub button is
-  pressed), then "DATA:<drive motor deg/s>:<steering motor deg>".
+- commands: write b"\\x06" + ASCII, 4 characters each: "f050" forward at 50 % power, "b030" backward
+  at 30 %, "f000" stop, "l045" / "r045" steer left / right 45 % of the steering range, "l000" straight;
+- notifications: b"\\x01" + text: "rdy" (at start and after each command) and
+  "DATA:<rear drive motor deg/s>:<steering motor deg>", possibly several run together.
 
-The steering number's scale (is l100 full lock?) is not documented in the Pi scripts: the bridge sent
-angular.z x 100. Check it with pi/ble_check.py --wiggle and the DATA steering angle before trusting it.
+Rack test 2026-12-06 (pi/hub_test.py, old program): l100 -> steering motor -111 deg (wheels to the left),
+r100 -> +113, l050 -> -59, so l100 is full lock and the scale is linear. Each write with response took
+~110 ms, so throttle and steering go in ONE write ("f045l030"); the hub reads 4 bytes per command.
 """
 
 from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 
 HUB_NAME = "Pybricks Hub"
 PYBRICKS_CHAR = "c5f50002-8280-46da-89f4-6d8051e4aeef"
 GEAR_RATIO = 1.58          # drive motor deg per wheel deg (lego_bridge_real.py, "calibrated")
-WHEEL_DIAMETER = 0.081     # m (lego_bridge_real.py; legocar/params.py uses the same tyre)
+WHEEL_DIAMETER = 0.081     # m (lego_bridge_real.py)
+_DATA = re.compile(r"DATA:(-?[0-9.]+):(-?[0-9.]+)")
 
 
 def steer_cmd(steer: float) -> str:
@@ -36,8 +39,9 @@ def throttle_cmd(pct: float) -> str:
 
 
 class Hub:
-    def __init__(self, name: str = HUB_NAME, log=print):
+    def __init__(self, name: str = HUB_NAME, log=print, response: bool = True):
         self.name, self.log = name, log
+        self.response = response       # write with response (confirmed, ~110 ms measured) or without
         self.client = None
         self.ready = asyncio.Event()
         self.motor_dps = 0.0           # drive motor speed from DATA, deg/s
@@ -52,24 +56,20 @@ class Hub:
         return self.motor_dps / GEAR_RATIO / 360.0 * math.pi * WHEEL_DIAMETER
 
     def _on_note(self, _, data: bytearray):
-        text = bytes(data[1:]).decode(errors="replace").strip()
-        if text == "rdy":
+        text = bytes(data[1:]).decode(errors="replace")
+        if "rdy" in text:
             self.ready.set()
-        elif text.startswith("DATA"):
-            try:
-                _, a, b = text.split(":")[:3]
-                self.motor_dps, self.steer_deg = float(a), float(b)
-                self.t_data = time.monotonic()
-                self.n_data += 1
-            except ValueError:
-                pass
+        for m in _DATA.finditer(text):
+            self.motor_dps, self.steer_deg = float(m.group(1)), float(m.group(2))
+            self.t_data = time.monotonic()
+            self.n_data += 1
 
     async def connect(self, scan_timeout: float = 20.0):
         from bleak import BleakClient, BleakScanner
         self.log(f"[hub] scanning for '{self.name}' ...")
         dev = await BleakScanner.find_device_by_name(self.name, timeout=scan_timeout)
         if dev is None:
-            raise RuntimeError(f"hub '{self.name}' not found in {scan_timeout:.0f} s: is it on?")
+            raise RuntimeError(f"hub '{self.name}' not found in {scan_timeout:.0f} s: is it on and its program running?")
         self.client = BleakClient(dev)
         await self.client.connect()
         await self.client.start_notify(PYBRICKS_CHAR, self._on_note)
@@ -80,21 +80,20 @@ class Hub:
         await asyncio.wait_for(self.ready.wait(), timeout)
         self.log("[hub] ready")
 
-    async def send(self, cmd: str):
+    async def send(self, cmds: str):
+        """One write; cmds is one or more 4-character commands back to back."""
         t = time.monotonic()
-        await self.client.write_gatt_char(PYBRICKS_CHAR, b"\x06" + cmd.encode(), response=True)
+        await self.client.write_gatt_char(PYBRICKS_CHAR, b"\x06" + cmds.encode(), response=self.response)
         self.write_ms.append(1e3 * (time.monotonic() - t))
 
     async def drive(self, steer: float, throttle_pct: float):
-        await self.send(throttle_cmd(throttle_pct))
-        await self.send(steer_cmd(steer))
+        await self.send(throttle_cmd(throttle_pct) + steer_cmd(steer))
 
     async def stop(self):
         if self.client is not None and self.client.is_connected:
             for _ in range(2):
                 try:
-                    await self.send("f000")
-                    await self.send("l000")
+                    await self.send("f000l000")
                 except Exception:
                     pass
 
