@@ -17,8 +17,9 @@ from train.common import VAL_SEED0, run_episodes
 
 class ValidationCallback(BaseCallback):
     def __init__(self, out: Path, every: int, n_eval: int, include_speed: bool, course: str,
-                 env_kwargs: dict | None = None):
+                 env_kwargs: dict | None = None, eval_at_start: bool = False):
         super().__init__()
+        self.eval_at_start = eval_at_start      # T21: score the --init model before training on (row at steps 0)
         self.out, self.every, self.n_eval = out, every, n_eval
         self.include_speed, self.course = include_speed, course
         self.env_kwargs = env_kwargs or {}       # validation uses the training env's carts and margin
@@ -45,6 +46,10 @@ class ValidationCallback(BaseCallback):
         if score > self.best:
             self.best = score
             self.model.save(self.out / "best.zip")
+
+    def _on_training_start(self):
+        if self.eval_at_start:
+            self._evaluate()
 
     def _on_step(self) -> bool:
         if self.num_timesteps >= self.next_at:

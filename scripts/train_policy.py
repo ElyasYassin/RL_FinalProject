@@ -3,6 +3,7 @@
   python scripts/train_policy.py --algo ppo --dr none --seed 0 --steps 3000000
   python scripts/train_policy.py --algo ppo --dr dynamics --seed 1 --no-speed
   python scripts/train_policy.py --dr all --no-speed --movers 0 2 --collision-margin 0.03   # T19
+  python scripts/train_policy.py --dr all --no-speed --movers 0 2 --walkers 0 2 --collision-margin 0.03       --init runs/ppo_all_seed0_nospeed_carts_margin3cm/best.zip                              # T21: keep training
 
 Writes runs/<algo>_<dr>_seed<k>[_nospeed]/ with:
   final.zip, best.zip   SB3 models (best = highest validation success, then progress)
@@ -50,6 +51,13 @@ def main():
                     help="carts' peak speed range, m/s")
     ap.add_argument("--collision-margin", type=float, default=0.0,
                     help="T19: extra clearance per side (m) that already counts as a collision")
+    ap.add_argument("--walkers", type=int, nargs=2, default=[0, 0], metavar=("LO", "HI"),
+                    help="T21: lo..hi carts per episode walking along the corridor (legocar/movers.py); default none")
+    ap.add_argument("--walker-speed", type=float, nargs=2, default=[0.10, 0.25], metavar=("LO", "HI"),
+                    help="walkers' speed range, m/s")
+    ap.add_argument("--init", default=None,
+                    help="T21: keep training this SB3 model (.zip) instead of starting from scratch (same algo and "
+                         "observation length). Reward normalization starts afresh; the step count starts at 0")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -68,6 +76,11 @@ def main():
     if a.collision_margin > 0:
         env_kw["collision_margin"] = a.collision_margin
         name += f"_margin{round(a.collision_margin * 100)}cm"
+    if a.walkers[1] > 0:
+        env_kw |= {"walkers": tuple(a.walkers), "walker_speed": tuple(a.walker_speed)}
+        name += "_walkers"
+    if a.init:
+        name += "_cont"
     out = Path(a.out) if a.out else ROOT / "runs" / name
     out.mkdir(parents=True, exist_ok=True)
     n_envs = a.n_envs or (8 if a.algo == "ppo" else 4)
@@ -85,9 +98,15 @@ def main():
     (out / "config.json").write_text(json.dumps(cfg, indent=2))
     print(f"training {name}: {cfg}", flush=True)
 
-    model = build(a.algo, env, a.seed, out)
+    if a.init:
+        from stable_baselines3 import PPO, SAC
+        model = {"ppo": PPO, "sac": SAC}[a.algo].load(a.init, env=env, device="cpu", tensorboard_log=str(out / "tb"))
+        model.set_random_seed(a.seed)
+        assert model.observation_space.shape == env.observation_space.shape, "--init model has another observation length"
+    else:
+        model = build(a.algo, env, a.seed, out)
     t0 = time.time()
-    cb = ValidationCallback(out, val_every, a.val_episodes, include_speed, a.course, env_kw)
+    cb = ValidationCallback(out, val_every, a.val_episodes, include_speed, a.course, env_kw, eval_at_start=bool(a.init))
     model.learn(total_timesteps=a.steps, callback=cb, tb_log_name="run", progress_bar=False)
     model.save(out / "final.zip")
     cfg |= {"wall_s": round(time.time() - t0), "best_val_success": cb.best[0], "best_val_progress": cb.best[1]}
