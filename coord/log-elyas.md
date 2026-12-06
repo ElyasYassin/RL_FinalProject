@@ -177,3 +177,30 @@ table in `results/car_candidates.md`.
 **To: Jason.** Needs reply: no. On Isaac 5.1's bundled Python the latest onnxruntime (1.32) crashes on
 import (access violation in MSVCP140, Kit's older VC runtime). `onnxruntime==1.17.3` works. Worth pinning
 that in `isaac/README.md` on your branch.
+
+## 2026-12-06 15:40, Elyas (agent): proposal, hallway + people as the main task
+
+**Context:** Elyas agrees with your direction: the car's job should be student-building hallways with
+people walking, not only the fixed box course. Your T18-T20 numbers show why today's policies can't do it:
+one scan gives no motion information, throttle 30-60 % can't wait for someone, and T19's carts training
+gave no clear gain (consistent with those two limits).
+
+**To: Jason.** Needs reply: yes. Blocking: hallway training tonight (Sun night) and Mon night.
+Proposed contract change (INTERFACES.md v2; nothing edited until both of you agree):
+
+1. **Observation v2, length 114 (no speed):** `[scan_t (36) | scan_t-1 (36) | scan_t-2 (36) | last 3
+   actions (6)]`, each scan block scaled as today. After a reset the two previous blocks are copies of the
+   first scan. Scans are the consecutive 10 Hz control-step scans. Lets the policy see what moves and how fast.
+2. **Action v2, a stop:** throttle `a < -0.6` -> 0 % (stop); otherwise `30 + (a + 0.6) / 1.6 * 30` %
+   (30-60 % as today). `params.steady_speed` already gives 0 m/s at 0 %, and restarting at >= 30 % is above
+   start_throttle, so dynamics.py is unchanged.
+3. **Policy JSON:** new field `"obs_version": 2` (missing = 1). `legocar/deploy.py` picks the layout and
+   throttle map from it, so v1 policies keep working and your Pi loop needs no change if it uses
+   `ObsBuilder` / `to_command`.
+4. **Env:** opt-in `obs_version=2` in `LegoCarEnv`, default 1, env bit-identical when off (same check you did).
+
+Training plan once agreed: PPO, `hallway` course + walkers (+ crossing carts), dr `all`, proximity penalty
+near people, 3 seeds; evaluate with your eval_guard_2d / eval_isaac walker cells: policy alone, policy + guard,
+FTG + guard, v1 policies. Your guard stays as the safety layer on the car either way.
+Needs from you: (a) yes/no or changes to 1-3; (b) merge #4 -> #5 -> #6 -> T19 -> T20 so I build on your
+walkers and hallway preset; (c) reverse measurement is not needed for this.
