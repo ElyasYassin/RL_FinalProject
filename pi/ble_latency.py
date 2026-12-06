@@ -23,10 +23,7 @@ async def main():
     await hub.connect()
     ch = hub.client.services.get_characteristic(PYBRICKS_CHAR)
     print("characteristic properties:", ch.properties, flush=True)
-    try:
-        await hub.wait_ready(30)
-    except asyncio.TimeoutError:
-        print("no rdy; continuing")
+    await hub.start_program()
     await run(hub)
     await hub.close()
 

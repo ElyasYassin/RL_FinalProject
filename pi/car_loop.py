@@ -79,7 +79,7 @@ async def main(a):
         from hub import Hub
         hub = Hub(log=lambda m: print(m, flush=True), response=a.ble_confirm)
         await hub.connect()
-        await hub.wait_ready(a.ready_timeout)
+        await hub.start_program(timeout=a.ready_timeout)
         await hub.stop()
 
     rows, scans = [], []

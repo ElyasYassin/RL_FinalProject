@@ -26,6 +26,8 @@ WHEEL_DIAMETER = 0.081     # m (lego_bridge_real.py)
 _NUM = r"(?:-?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?|-?nan|-?inf)"   # the IMU can print 1.2e-05
 _DATA = re.compile(rf"DATA:({_NUM}(?::{_NUM})*)")             # old program: 2 fields; pi/hub_program.py: 8
 _ACK = re.compile(r"ack:(\w{4}):(\d+)")
+CMD_START_PROGRAM = b""  # Pybricks command START_USER_PROGRAM: runs the program stored on the hub, like its button
+STATUS_PROGRAM_RUNNING = 1 << 6   # flag in the status report (event 0x00 + uint32 flags, little endian)
 EXTRA = ("front_dps", "yaw_rate_dps", "heading_deg", "battery_mv", "power_pct", "hub_ms")
 
 
@@ -55,6 +57,7 @@ class Hub:
         self.acks = []                 # (time.monotonic() the ack arrived, command, hub ms)
         self.write_ms = []             # how long each command write took
         self._buf = ""                 # stdout text after the last newline
+        self.program_running = None    # from the hub's status reports, None until one arrives
 
     @property
     def speed_mps(self) -> float:
@@ -66,6 +69,9 @@ class Hub:
         # line of pi/hub_program.py spans 2-3 notifications, so text is buffered and parsed by whole lines.
         # Other events (0x00 status reports) are not text. The old program wrote "rdy" with no newline, so
         # it ends up at the start of the next DATA line, which the checks below still find.
+        if data and data[0] == 0x00 and len(data) >= 5:
+            self.program_running = bool(int.from_bytes(bytes(data[1:5]), "little") & STATUS_PROGRAM_RUNNING)
+            return
         if not data or data[0] != 0x01:
             return
         chunk = bytes(data[1:]).decode(errors="replace")
@@ -101,6 +107,27 @@ class Hub:
         await self.client.start_notify(PYBRICKS_CHAR, self._on_note)
         self.log(f"[hub] connected to {dev.address}")
 
+    async def start_program(self, timeout: float = 15.0, look: float = 1.5):
+        """Make sure the hub program runs, without anyone pressing the button: if no telemetry comes within
+        `look` s and no status report says it runs, start the stored program over BLE and wait for it.
+        At start the program's Car() turns the steering to both ends to find its range (steering only;
+        the drive motors do not move). Returns True if this call started it."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < look and self.n_data == 0 and not self.program_running:
+            await asyncio.sleep(0.05)
+        if self.n_data or self.program_running:
+            return False
+        self.log("[hub] program not running: starting it over BLE (the steering calibrates, wheels do not turn)")
+        self.ready.clear()
+        await self.client.write_gatt_char(PYBRICKS_CHAR, CMD_START_PROGRAM, response=True)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout and not self.ready.is_set() and self.n_data == 0:
+            await asyncio.sleep(0.05)
+        if not (self.ready.is_set() or self.n_data):
+            raise RuntimeError("started the hub program but heard nothing back")
+        self.log("[hub] program running")
+        return True
+
     async def wait_ready(self, timeout: float = 60.0):
         self.log("[hub] waiting for 'rdy': press the hub button to start its program")
         await asyncio.wait_for(self.ready.wait(), timeout)
@@ -123,8 +150,17 @@ class Hub:
                 except Exception:
                     pass
 
-    async def close(self):
+    async def close(self, end_program: bool = True):
+        """Stop the motors and disconnect. end_program sends "a000", which ends the hub program (it stops
+        its motors when it ends): the hub then advertises again, so the next connection needs no button
+        press (while the program runs after a disconnect, the hub does not advertise)."""
         await self.stop()
+        if end_program and self.client is not None and self.client.is_connected:
+            try:
+                await self.send("a000")
+                await asyncio.sleep(0.3)
+            except Exception:
+                pass
         if self.client is not None:
             try:
                 await self.client.disconnect()

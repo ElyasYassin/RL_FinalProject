@@ -32,10 +32,7 @@ async def main():
             rec.append((hub.t_data, hub.motor_dps, hub.steer_deg))
     hub._on_note = note
     await hub.connect()
-    try:
-        await hub.wait_ready(60)
-    except asyncio.TimeoutError:
-        print("no 'rdy' (press the hub button); trying anyway")
+    await hub.start_program()
     await hub.stop()
     await asyncio.sleep(1.0)
     marks = []

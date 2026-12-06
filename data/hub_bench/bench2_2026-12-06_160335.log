@@ -1,0 +1,27 @@
+== run 1 (needs one button press if the program is still running from before)
+[hub] scanning for 'Pybricks Hub' ...
+[hub] connected to 3C:96:2A:00:C3:69
+
+== 1. telemetry: 15.7 DATA/s; latest: motor 3 deg/s, steering 0 deg, extra {'front_dps': -1.0, 'yaw_rate_dps': 0.08969189, 'heading_deg': -0.02399063, 'battery_mv': 7202.0, 'power_pct': 0.0, 'hub_ms': 8124.0}
+   acks so far: 4, last ('l000', 4)
+
+   517 notifications, sizes 5-20 bytes, non-stdout events ['00']
+   169 lines, 160 with DATA, 160 whole (8 fields), 0 not
+   hub clock steps between whole lines: median 52 ms, min 52, max 53, backwards 0
+   hub clock 6 -> 8280 ms over 8.3 s on the Pi; Pi minus hub time drifts +2 ms (growing = a backlog)
+   first 300 characters of stdout: 'rdy\nack:f000:0\r\nack:l000:2\r\nack:f000:3\r\nack:l000:4\r\nDATA:0:125:4:-0.2603081:0.006313324:7258:0:6\r\nDATA:0:91:8:-1.450308:0.01657867:7265:0:58\r\nDATA:0:63:4:-0.2603081:-0.003704071:7267:0:110\r\nDATA:0:44:0:-0.1203081:0.002758026:7260:0:162\r\nDATA:0:31:0:0.2996919:0.001270294:7254:0:214\r\nDATA:0:20:0:0.089'
+
+== run 2 (no button press: the hub should advertise again after run 1 ended the program)
+[hub] scanning for 'Pybricks Hub' ...
+[hub] connected to 32:F1:03:A6:8D:0E
+[hub] program not running: starting it over BLE (the steering calibrates, wheels do not turn)
+[hub] program running
+
+== 1. telemetry: 19.4 DATA/s; latest: motor 0 deg/s, steering 0 deg, extra {'front_dps': 0.0, 'yaw_rate_dps': 0.08992297, 'heading_deg': -0.0871582, 'battery_mv': 7198.0, 'power_pct': 0.0, 'hub_ms': 10090.0}
+   acks so far: 4, last ('l000', 125)
+
+   634 notifications, sizes 5-20 bytes, non-stdout events ['00']
+   206 lines, 197 with DATA, 197 whole (8 fields), 0 not
+   hub clock steps between whole lines: median 52 ms, min 50, max 53, backwards 0
+   hub clock 0 -> 10194 ms over 10.1 s on the Pi; Pi minus hub time drifts -112 ms (growing = a backlog)
+   first 300 characters of stdout: 'rdy\nDATA:0:125:0:-0.190077:-0.01264572:7247:0:0\r\nDATA:0:97:4:-0.540077:-0.01014328:7252:0:52\r\nDATA:0:66:4:-0.190077:-0.02800751:7255:0:104\r\nack:f000:121\r\nack:l000:122\r\nack:f000:123\r\nack:l000:125\r\nDATA:0:48:0:0.229923:-0.01942444:7249:0:156\r\nDATA:0:34:0:-0.120077:-0.01889801:7244:0:208\r\nDATA:0:22:0:-'

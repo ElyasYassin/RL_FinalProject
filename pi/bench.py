@@ -23,6 +23,37 @@ import steer_timing  # noqa: E402
 from hub import Hub  # noqa: E402
 
 
+def check_stream(raw):
+    """Does every DATA line arrive whole, and does the Pi keep up with the hub's clock?"""
+    stdout = [(t, d[1:].decode(errors="replace")) for t, d in raw if d and d[0] == 0x01]
+    other = [d[:1].hex() for t, d in raw if not d or d[0] != 0x01]
+    sizes = [len(d) for t, d in raw]
+    print(f"\n   {len(raw)} notifications, sizes {min(sizes)}-{max(sizes)} bytes, non-stdout events {sorted(set(other))}")
+    buf, lines = "", []
+    for t, txt in stdout:
+        buf += txt
+        *done, buf = buf.split("\n")
+        lines += [(t, x) for x in done]
+    data = [(t, x) for t, x in lines if "DATA:" in x]
+    good, bad = [], []
+    for t, x in data:
+        f = x[x.index("DATA:") + 5:].split(":")
+        (good if len(f) == 8 and x.startswith("DATA:") else bad).append((t, x, f))
+    print(f"   {len(lines)} lines, {len(data)} with DATA, {len(good)} whole (8 fields), {len(bad)} not")
+    for t, x, f in bad[:5]:
+        print(f"     not whole: {x!r}")
+    if len(good) > 2:
+        hub_ms = np.array([float(f[-1]) for t, x, f in good])
+        tp = np.array([t for t, x, f in good])
+        d = np.diff(hub_ms)
+        print(f"   hub clock steps between whole lines: median {np.median(d):.0f} ms, min {d.min():.0f}, max {d.max():.0f}, "
+              f"backwards {int(np.sum(d < 0))}")
+        lag = (tp - tp[0]) - (hub_ms - hub_ms[0]) / 1e3
+        print(f"   hub clock {hub_ms[0]:.0f} -> {hub_ms[-1]:.0f} ms over {tp[-1] - tp[0]:.1f} s on the Pi; "
+              f"Pi minus hub time drifts {1e3 * (lag[-1] - lag[0]):+.0f} ms (growing = a backlog)")
+    print("   first 300 characters of stdout:", repr("".join(x for _, x in stdout)[:300]))
+
+
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scan", type=float, default=20.0)
@@ -30,13 +61,15 @@ async def main():
     a = ap.parse_args()
     hub = Hub(log=lambda m: print(m, flush=True), response=False)
     rec = steer_timing.recorder(hub)
+    raw = []                                    # every notification: (time.monotonic(), bytes)
+    inner = hub._on_note
+
+    def keep(s_, d):
+        raw.append((time.monotonic(), bytes(d)))
+        inner(s_, d)
+    hub._on_note = keep
     await hub.connect(scan_timeout=a.scan)
-    print("[bench] waiting for the program (press the hub button if it is not running) ...", flush=True)
-    t0 = time.monotonic()
-    while not hub.ready.is_set() and hub.n_data == 0 and time.monotonic() - t0 < 60:
-        await asyncio.sleep(0.05)
-    if hub.n_data == 0 and not hub.ready.is_set():
-        print("[bench] nothing from the hub in 60 s"); await hub.close(); return
+    await hub.start_program()
     await hub.stop()
     n0, t1 = hub.n_data, time.monotonic()
     await asyncio.sleep(10.0 if a.quick else 3.0)
@@ -47,6 +80,7 @@ async def main():
         print(f"   acks so far: {len(hub.acks)}, last {hub.acks[-1][1:]}")
     if a.quick:
         await hub.close()
+        check_stream(raw)
         return
     print("\n== 2. steering timing", flush=True)
     await steer_timing.run(hub, rec)

@@ -69,10 +69,7 @@ async def main():
     hub = Hub(log=lambda m: print(m, flush=True), response=False)
     rec = recorder(hub)
     await hub.connect()
-    try:
-        await hub.wait_ready(30)
-    except asyncio.TimeoutError:
-        print("no rdy; continuing")
+    await hub.start_program()
     await run(hub, rec)
     await hub.close()
 

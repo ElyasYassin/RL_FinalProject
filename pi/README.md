@@ -11,6 +11,7 @@ Runs on the car's Raspberry Pi 4B (Ubuntu 24.04, Python 3.12, user `amma`). Lida
 | `hub_program.py` | the Pybricks program for the hub (the team's, plus a 0.5 s stop watchdog, acks and more telemetry); upload with Pybricks Code |
 | `bench.py` | rack test over one BLE connection: telemetry, steering timing, latency (`--quick`: telemetry only) |
 | `hub_test.py`, `steer_timing.py`, `ble_latency.py` | the same tests one at a time (each new connection needs a press of the hub button) |
+| `drive_test.py` | rack test of the drive motors (wheels in the air): power steps, reverse, the 0.5 s watchdog |
 | `find_forward.py` | T4: finds the raw lidar angle of an object put in front of the nose (`capture`, then `compare`) |
 | `selftest.py` | times policy + guard on synthetic scans (no hardware) |
 | `ble_check.py` | connects to the hub and listens; `--wiggle` steers only (wheels off the ground) |
@@ -18,8 +19,15 @@ Runs on the car's Raspberry Pi 4B (Ubuntu 24.04, Python 3.12, user `amma`). Lida
 
 ## Setup (done on 2026-12-06)
 
-The Pi is reached over the Ethernet cable through Windows Internet Connection Sharing on Jason's PC
-(Pi at 192.168.137.49; without sharing the Pi has no IPv4 on the cable and drops off after about a minute).
+Network: the Pi joins Jason's home Wi-Fi (QF55, NetworkManager profile `QF55`, autoconnect priority 200,
+WPA2) at boot and is at 192.168.0.75 (DHCP) or `amma.local`. Where QF55 is not in range it starts its own
+hotspot `hotpi` as before (priority 100; the Pi is then 10.42.0.1). The Ethernet cable also works through
+Windows Internet Connection Sharing (Pi at 192.168.137.49). Checked with a reboot on 2026-12-06.
+
+Hub: switch it on; nothing else. `hub.py` starts the program stored on the hub over BLE (Pybricks command
+0x01) when it is not running, and `close()` ends it with `a000` so the hub advertises again for the next
+connection (while the program runs after a disconnect the hub does not advertise, and before this change
+every test needed button presses). At start the program's `Car()` swings the steering to both ends.
 `bleak`, `numpy` (1.26.4, the version ROS Jazzy uses) and `pyserial` were already installed;
 `onnxruntime` 1.32 was added with `pip3 install --user --break-system-packages -c <numpy==1.26.4> onnxruntime`.
 Copy `legocar/`, `policies/` and `pi/` into one folder on the Pi (`~/legocar_rl`) and run from there.
@@ -46,12 +54,29 @@ Copy `legocar/`, `policies/` and `pi/` into one folder on the Pi (`~/legocar_rl`
   - Full lock to full lock (221 motor deg): dead time 122 ms (includes 0-60 ms of telemetry spacing),
     then 300-360 ms to 90 % of the travel: lock to lock about 0.36 s, steer_rate about 5.6 normalized
     units/s against 4.0 in `legocar/params.py` (a placeholder there; changing it needs agreement).
-  - Telemetry arrives about 19 times a second. The hub sends stdout in pieces of 19 bytes, so a DATA
-    line spans several BLE notifications; `hub.py` joins them into lines.
+  - Telemetry: one line every 52 ms on the hub clock, all lines whole, no backlog over 10 s (`bench.py
+    --quick`). The hub sends stdout in pieces of 19 bytes, so a DATA line spans several BLE
+    notifications; `hub.py` joins them into lines. The IMU and battery fields arrive (battery 7.2 V).
+  - The same bench with the Pi on QF55 Wi-Fi (5 GHz): the same numbers (ack round trip 76 ms, steering
+    213 ms, lock to lock 0.36 s), so Wi-Fi on 5 GHz does not slow the BLE link.
+- Drive motors on the rack, unloaded (`drive_test.py`, raw data `data/hub_bench/drive_test_*.npz`):
+
+  | power | rear deg/s | front deg/s | wheel m/s if no slip | 63 % of speed | 90 % |
+  |---|---|---|---|---|---|
+  | 20 % | 386 | 415 | 0.17 | 151 ms | 330 ms |
+  | 30 % | 504 | 524 | 0.23 | 226 ms | 343 ms |
+  | 45 % | 651 | 644 | 0.29 | 192 ms | 194 ms |
+  | 60 % | 820 | 877 | 0.37 | 217 ms | 277 ms |
+  | -30 % | -496 | -534 | -0.22 | 242 ms | 302 ms |
+
+  Times are from the command on the Pi, so they include about 40 ms of BLE and up to 52 ms of telemetry
+  spacing. Power 0 brings the motor to 90 % stopped in 255-330 ms. On the floor the speeds will be lower;
+  at 7.2 V battery. The sim drives 0.21-0.52 m/s; with `car_loop.py --max-throttle 60` the car cannot
+  exceed about 0.37 m/s even unloaded.
+  - Watchdog: 0.47 s after the last command the hub reports power 0; the motor is under 10 % at 0.71 s.
 
 ## Not measured yet
 
 - the forward angle of the lidar on this build (T4) and what sits 6-8 cm from it at raw 110-140 deg;
-- the IMU and battery fields of `hub_program.py` (the first bench run parsed only 2 of the 6 new fields
-  before `hub.py` joined lines);
-- the wheel angle at full lock (only the motor angle is known) and speed on the floor against motor speed.
+- the wheel angle at full lock (only the motor angle is known);
+- speed on the floor against power and motor speed (needs a supervised floor run).
