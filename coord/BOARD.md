@@ -22,6 +22,7 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T14 | Build courses A and B on the tile floor | Jason *(proposed)* | todo | | From the build sheet; before Sunday |
 | T15 | Car-side pipeline module + sim check of the ONNX path | Elyas | done | `8bd1d9b` | `legocar/deploy.py`, `scripts/eval_onnx_sim.py`; T5 should import it |
 | T18 | Front guard: slow down / stop when something is in the car's path (safety layer after the policy, for the Pi loop T5; tested in Isaac with moving carts) | Jason | doing | `jason/T18-front-guard` | Policy and action mapping unchanged (DECISIONS #4) |
+| T19 | Retrain PPO with moving carts in the 2D env (opt-in env flag, defaults unchanged; obs/action unchanged), then test in Isaac | Jason | doing | `jason/T19-train-movers` | Touches `legocar/env.py` and `scripts/train_policy.py` behind flags; Elyas told in log |
 | D1 | 2D simulator calibrated to measurements | Elyas | done | `df11d66` | |
 | D2 | Isaac Sim car model, exported assets, drive demo | Elyas | done | `df11d66` | |
 | D3 | Follow-the-Gap baseline in the 2D sim | Elyas | done | `df11d66` | 100% empty, 35% with boxes, 25% narrow |
