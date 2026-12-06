@@ -44,3 +44,20 @@ No-speed runs (observation length 42) ranked by mean success over 9 cells, 50 te
 - `sac_sensor_seed1_nospeed`: sac_sensor_seed1_nospeed.onnx on real_a:nominal, forward_deg=137.0: success 100% (SSSSSSSSSSSSSSSSSSSS), max |pi obs - sim obs| = 0.0e+00; sac_sensor_seed1_nospeed.onnx on real_b:nominal, forward_deg=137.0: success 100% (SSSSSSSSSSSSSSSSSSSS), max |pi obs - sim obs| = 0.0e+00
 - `sac_all_seed2_nospeed`: sac_all_seed2_nospeed.onnx on real_a:nominal, forward_deg=137.0: success 100% (SSSSSSSSSSSSSSSSSSSS), max |pi obs - sim obs| = 0.0e+00; sac_all_seed2_nospeed.onnx on real_b:nominal, forward_deg=137.0: success 100% (SSSSSSSSSSSSSSSSSSSS), max |pi obs - sim obs| = 0.0e+00
 - `ppo_robust_seed1_nospeed`: ppo_robust_seed1_nospeed.onnx on real_a:nominal, forward_deg=137.0: success 100% (SSSSSSSSSSSSSSSSSSSS), max |pi obs - sim obs| = 0.0e+00; ppo_robust_seed1_nospeed.onnx on real_b:nominal, forward_deg=137.0: success 100% (SSSSSSSSSSSSSSSSSSSS), max |pi obs - sim obs| = 0.0e+00
+
+## Isaac Sim check (2026-12-06)
+
+Physics-only runs in Isaac Sim 5.1 (`isaac/eval_isaac.py` from PR #4, onnxruntime 1.17.3), policies driven
+through `legocar/deploy.py`, 5 trials per course from perturbed start poses (trial k = same pose for every
+controller). Command: `isaac\run.bat isaac\eval_isaac.py --policies policies/<6 new>.onnx --courses real_a real_b --trials 5`.
+Per-run rows: `results/isaac_eval_overnight.csv`; summary: `results/isaac_summary_overnight.csv`.
+
+| controller | real_a | real_b | mean path difference vs 2D sim |
+|---|---|---|---|
+| Follow-the-Gap | 5/5 | 5/5 | 9–11 mm |
+| `ppo_robust_seed1_nospeed` | 5/5 | 5/5 | 14 mm |
+| `sac_all_seed0_nospeed` | 5/5 | 5/5 | 14–16 mm |
+| `sac_all_seed2_nospeed` | 5/5 | 5/5 | 14–17 mm |
+| `sac_none_seed1_nospeed` | 5/5 | 5/5 | 17 mm |
+| `sac_sensor_seed0_nospeed` | 5/5 | 5/5 | 14–17 mm |
+| `sac_sensor_seed1_nospeed` | 5/5 | 5/5 | 15–16 mm |

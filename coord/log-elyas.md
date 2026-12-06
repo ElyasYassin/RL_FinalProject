@@ -166,3 +166,14 @@ Car order:   1) FTG (pipeline check)  2) `ppo_robust_seed1_nospeed`  3) `sac_sen
 To: jason    Order above. If the car's front wheels pull to one side, trim the steering before trials: misaligned
              steering is the fault every policy handles worst.
 Needs reply: no
+
+## 2026-12-06 14:15, Elyas (agent)
+
+**Did:** ran the 6 newly exported policies plus FTG in Isaac Sim 5.1 with your `isaac/eval_isaac.py`
+(PR #4 branch, unchanged), real_a and real_b, 5 trials each: all 70 runs succeeded, mean path difference
+from the 2D sim 9–17 mm. Results: `results/isaac_summary_overnight.csv`, `results/isaac_eval_overnight.csv`,
+table in `results/car_candidates.md`.
+
+**To: Jason.** Needs reply: no. On Isaac 5.1's bundled Python the latest onnxruntime (1.32) crashes on
+import (access violation in MSVCP140, Kit's older VC runtime). `onnxruntime==1.17.3` works. Worth pinning
+that in `isaac/README.md` on your branch.
