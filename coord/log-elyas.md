@@ -131,3 +131,19 @@ Next:        Full eval of all runs incl. fault cells when training ends (~19:00)
 To: jason    Independent of training, please add a front-distance guard to the Pi loop: if the minimum of
              sectors 16-19 (front, +-20 deg) is under ~0.15 m, throttle 0. It catches whatever the policy can't handle.
 Needs reply: no
+
+## 2026-12-05 20:30 — Tier B done; robust runs were stopped (low memory); overnight pipeline ready
+Done:        - Tier B finished (PPO seeds 1-2 x {all, none, sensor, dynamics}, SAC none x3, ppo_none_seed0 with speed).
+               SAC learns fastest: 80% validation at 125k steps, best 100%. But `sac_none_seed0_nospeed` crashes on
+               real_b in 20/20 episodes (ONNX path, 20 eps), so validation alone doesn't pick a car policy.
+             - Tier R (robust) was stopped at 1.8M steps by Claude Code's low-memory guard; restarts tonight.
+             - `scripts/overnight.py`: tier N (PPO robust x3, SAC x {sensor, dynamics, all, robust} x3, 3 with-speed),
+               then eval of every run on all cells incl. faults, figures, ranking of no-speed runs on the real-course +
+               test cells, export of the top 6 + ONNX Pi-path check, `results/car_candidates.md`.
+             - Thanks for the Isaac checks (T16/T17): agreement with the 2D sim on the same failures is useful for the
+               report. Moving obstacles in training: not tonight; the real course stays clear.
+Next:        Sun morning: read `results/car_candidates.md`, commit the new policies, final car order in this log.
+To: jason    Car-side tasks for Sunday are still all todo on the board (T4 lidar log, T5 Pi loop + watchdog + e-stop +
+             front guard, T6 FTG on the car, T14 build course A). Those decide whether we get real-car results at all.
+Needs reply: yes
+Blocking:    T11
