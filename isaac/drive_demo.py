@@ -98,13 +98,14 @@ from legocar.courses import REAL_COURSES, CourseConfig, generate_course  # noqa:
 from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees  # noqa: E402
 from legocar.dynamics import CarModel  # noqa: E402
 from legocar.ftg import follow_the_gap  # noqa: E402
-from legocar.guard import FrontGuard, RecoveryGuard, ReversibleCarModel  # noqa: E402
+from legocar.guard import FrontGuard, GuardConfig, RecoveryGuard, ReversibleCarModel  # noqa: E402
 from legocar.geometry import cull_segments, rect_corners, rect_hits_segments  # noqa: E402
 from legocar.obs import beam_centers, bin_scan  # noqa: E402
 from legocar.params import NOMINAL  # noqa: E402
 from legocar.pursuit import PurePursuit, planned_path  # noqa: E402
 
 import floors  # noqa: E402
+import footprint  # noqa: E402
 import lego_car  # noqa: E402
 import movers as movers_mod  # noqa: E402
 import room as room_mod  # noqa: E402
@@ -153,7 +154,10 @@ def start_pose(course, rng=None):
 
 
 def make_guard(p):
-    return {"stop": FrontGuard, "recover": RecoveryGuard}[args.guard](p) if args.guard else None
+    """The guard protects Isaac's car as it is: its wheel colliders reach 0.126 m sideways."""
+    if not args.guard:
+        return None
+    return {"stop": FrontGuard, "recover": RecoveryGuard}[args.guard](p, GuardConfig(wheels=footprint.WHEEL_BAND))
 
 
 def car_model_class():
@@ -179,22 +183,25 @@ def make_controller(course):
     return ctrl
 
 
+# Touching = the 2D rectangle or one of Isaac's wheel colliders (isaac/footprint.py).
+assert (footprint.WHEELBASE, footprint.TRACK, footprint.WHEEL_R) == (lego_car.WHEELBASE, lego_car.TRACK, lego_car.WHEEL_R)
+touching = footprint.touching
+
+
 def collided(course, x, y, th):
-    near = cull_segments(course.segments, np.array([x, y]), 0.3)
-    return rect_hits_segments(rect_corners(x, y, th, NOMINAL.length, NOMINAL.width), near)
+    return touching(cull_segments(course.segments, np.array([x, y]), 0.3), x, y, th)
 
 
 def hits_mover(movers, t, x, y, th):
-    segs = movers_mod.all_segments(movers, t)
-    return bool(len(segs)) and rect_hits_segments(rect_corners(x, y, th, NOMINAL.length, NOMINAL.width), segs)
+    return touching(movers_mod.all_segments(movers, t), x, y, th)
 
 
 def mover_contact(movers, t, x, y, th, prev):
-    """Who moved into whom when car and cart touch: "cart_into_car" if the car where it was one control
-    step earlier (prev = x, y, th) already overlaps the cart, else "car_into_cart". Returns (kind, the
-    nearest cart's centre [x, y] in the car frame)."""
+    """Who moved into whom when car and cart touch: "cart_into_car" if the car where it was one step
+    earlier (prev = x, y, th) already touches the cart where it is now, else "car_into_cart". Returns
+    (kind, the nearest cart's centre [x, y] in the car frame)."""
     segs = movers_mod.all_segments(movers, t)
-    kind = "cart_into_car" if rect_hits_segments(rect_corners(*prev, NOMINAL.length, NOMINAL.width), segs) else "car_into_cart"
+    kind = "cart_into_car" if touching(segs, *prev) else "car_into_cart"
     c, s = np.cos(th), np.sin(th)
     rel = np.array([m.center(t) for m in movers]) - np.array([x, y])
     fx, fy = rel[:, 0] * c + rel[:, 1] * s, -rel[:, 0] * s + rel[:, 1] * c
@@ -384,6 +391,22 @@ def main():
         for m, op in zip(movers, mover_ops):    # kinematic carts follow their USD transform
             c = m.center(state["t"])
             op.Set(Gf.Vec3d(float(c[0]), float(c[1]), 0.0))
+        # contacts, every physics step (a short scrape fits between two control steps)
+        part = collided(course, x, y, th)
+        mpart = None if part else hits_mover(movers, state["t"], x, y, th)
+        if part or mpart:
+            state["done"], state["hit_part"] = "collision", part or mpart
+            s_hit = course.project(np.array([x, y]), hint=state["idx"])[1]
+            vel = art.get_linear_velocity()
+            state["traj"].append((state["t"], x, y, th, float(np.hypot(vel[0], vel[1])), model.v, float(state["action"][0]), float(state["action"][1]),
+                                  s_hit, float(pos[2])))
+            if mpart:
+                state["hit_mover"] = True
+                state["mover_contact"] = mover_contact(movers, state["t"], x, y, th, state.get("prev_pose", (x, y, th)))
+            print(f"[demo] collision at t={state['t']:.2f}s: {state['hit_part']}"
+                  + (" touched a cart" if mpart else " touched a wall or box"), flush=True)
+            return
+        state["prev_pose"] = (x, y, th)
         if state["t"] >= state["next_ctrl"] - 1e-9:
             state["next_ctrl"] += CONTROL_DT
             raw = lidar_scan(x, y, th)
@@ -407,14 +430,7 @@ def main():
             model.send(st, thr)
             state["idx"], s_now, lat = course.project(np.array([x, y]), hint=state["idx"])
             state["traj"].append((state["t"], x, y, th, float(np.hypot(vel[0], vel[1])), model.v, float(a[0]), float(a[1]), s_now, float(pos[2])))
-            if collided(course, x, y, th):
-                state["done"] = "collision"
-            elif hits_mover(movers, state["t"], x, y, th):
-                state["done"] = "collision"
-                state["hit_mover"] = True
-                prev = state["traj"][-2][1:4] if len(state["traj"]) > 1 else (x, y, th)
-                state["mover_contact"] = mover_contact(movers, state["t"], x, y, th, prev)
-            elif s_now >= course.length - 0.2:
+            if s_now >= course.length - 0.2:
                 state["done"] = "success"
             elif state["t"] > args.seconds:
                 state["done"] = "timeout"
@@ -570,7 +586,7 @@ def main():
         "course": args.course, "seed": args.seed, "controller": args.controller, "floor": args.floor,
         "policy": Path(args.policy).name if POLICY else None, "trial": args.trial,
         "start_pose": [round(v, 4) for v in start],
-        "result": state["done"], "hit_mover": bool(state.get("hit_mover", False)),
+        "result": state["done"], "hit_mover": bool(state.get("hit_mover", False)), "hit_part": state.get("hit_part"),
         "mover_contact": state.get("mover_contact"),
         "movers": [m.info() for m in movers], "sim_time_s": round(sim_t, 2),
         "guard": ({"mode": args.guard, "stops": guard.n_stops,

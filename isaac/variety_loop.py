@@ -34,7 +34,7 @@ FLOORS = ("vct", "checker", "concrete", "wood", "carpet", "asphalt")
 MOVERS = (0, 1, 2, 3)
 MOVER_P = (0.2, 0.35, 0.3, 0.15)
 KEYS = ["episode", "controller", "course", "course_seed", "floor", "movers", "movers_placed", "mover_speed", "trial",
-        "result", "hit_mover", "progress", "sim_time_s", "mean_speed_mps", "dev_mean_m", "guard_stops"]
+        "result", "hit_mover", "hit_part", "progress", "sim_time_s", "mean_speed_mps", "dev_mean_m", "guard_stops"]
 
 
 def sample(seed: int, k: int, courses, floors) -> dict:
@@ -109,7 +109,8 @@ def main():
             else:
                 lg = json.loads(log_p.read_text())
                 row = {"episode": k, "controller": name, **cfg, "movers_placed": len(lg.get("movers", [])),
-                       "result": lg["result"], "hit_mover": lg.get("hit_mover", False), "progress": lg["progress"],
+                       "result": lg["result"], "hit_mover": lg.get("hit_mover", False),
+                       "hit_part": lg.get("hit_part") or "", "progress": lg["progress"],
                        "sim_time_s": lg["sim_time_s"], "mean_speed_mps": lg["mean_speed_mps"],
                        "dev_mean_m": lg["isaac_vs_2d_path_deviation_m"]["mean"],
                        "guard_stops": (lg.get("guard") or {}).get("stops")}
@@ -120,6 +121,7 @@ def main():
             c[1] += 1
             tally = ", ".join(f"{n} {s}/{t}" for n, (s, t) in counts.items())
             print(f"[loop]   -> {row['result']}" + (" (hit a cart)" if row.get("hit_mover") else "")
+                  + (f" [{row['hit_part']}]" if row.get("hit_part") else "")
                   + f", progress {row.get('progress')}, {time.time() - t0:.0f} s  | so far: {tally}", flush=True)
 
 

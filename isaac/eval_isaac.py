@@ -68,7 +68,7 @@ def main():
                     lg = json.loads(log_p.read_text())
                     dev = lg["isaac_vs_2d_path_deviation_m"]
                     row = {"controller": name, "course": course, "trial": trial, "result": lg["result"],
-                           "hit_mover": lg.get("hit_mover", False),
+                           "hit_mover": lg.get("hit_mover", False), "hit_part": lg.get("hit_part") or "",
                            "mover_contact": (lg.get("mover_contact") or [None])[0],
                            "progress": lg["progress"], "sim_time_s": lg["sim_time_s"],
                            "mean_speed_mps": lg["mean_speed_mps"], "dev_mean_m": dev["mean"], "dev_max_m": dev["max"],
@@ -85,7 +85,7 @@ def main():
 
     res = Path(a.results)
     res.mkdir(exist_ok=True)
-    keys = ["controller", "course", "trial", "result", "hit_mover", "mover_contact", "progress", "sim_time_s", "mean_speed_mps",
+    keys = ["controller", "course", "trial", "result", "hit_mover", "hit_part", "mover_contact", "progress", "sim_time_s", "mean_speed_mps",
             "dev_mean_m", "dev_max_m", "ref2d_time_s", "start_x", "start_y", "start_th"]
     if a.guard:
         keys += ["guard_stops", "guard_backups", "guard_arounds", "guard_wait_s"]
@@ -104,6 +104,7 @@ def main():
                 "success": sum(r["result"] == "success" for r in ok), "collision": sum(r["result"] == "collision" for r in ok),
                 "timeout": sum(r["result"] == "timeout" for r in ok),
                 "hit_mover": sum(bool(r.get("hit_mover")) for r in ok),
+                "wheel_hits": sum("wheel" in (r.get("hit_part") or "") for r in ok),
                 "car_into_cart": sum(r.get("mover_contact") == "car_into_cart" for r in ok),
                 "cart_into_car": sum(r.get("mover_contact") == "cart_into_car" for r in ok),
                 "mean_progress": round(sum(r["progress"] for r in ok) / n, 3) if n else None,
@@ -117,7 +118,7 @@ def main():
         w.writerows(summ)
     for s in summ:
         print(f"{s['controller']:32s} {s['course']:7s} success {s['success']}/{s['trials']}  collision {s['collision']}"
-              f" (cart {s['hit_mover']})"
+              f" (cart {s['hit_mover']}, wheel {s['wheel_hits']})"
               f"  timeout {s['timeout']}  errors {s['errors']}  progress {s['mean_progress']}  dev {s['mean_dev_m']} m")
 
 

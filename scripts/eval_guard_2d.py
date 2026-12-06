@@ -9,6 +9,10 @@ a cart moved into the car / timeout per cell. Same setup as isaac/drive_demo.py'
 run: course seed 7, start pose seed 10000+k, cart seed 40000+k (isaac/movers.py), no lidar noise,
 no BLE jitter, 60 s limit. "recover" uses ReversibleCarModel (reverse not measured on the car).
 Writes one row per run to --csv.
+
+--isaac-wheels scores like isaac/drive_demo.py: touching = the 0.35 x 0.19 m rectangle OR one of
+Isaac's wheel colliders (spheres reaching 0.126 m sideways, isaac/footprint.py), checked every
+10 ms, and the guard is given that width. Without it, touching = the rectangle, as in training.
 """
 
 from __future__ import annotations
@@ -29,10 +33,11 @@ from legocar.courses import generate_course  # noqa: E402
 from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees  # noqa: E402
 from legocar.dynamics import CarModel  # noqa: E402
 from legocar.ftg import follow_the_gap  # noqa: E402
-from legocar.geometry import cull_segments, raycast, rect_corners, rect_hits_segments  # noqa: E402
-from legocar.guard import FrontGuard, RecoveryGuard, ReversibleCarModel  # noqa: E402
+from legocar.geometry import cull_segments, raycast  # noqa: E402
+from legocar.guard import FrontGuard, GuardConfig, RecoveryGuard, ReversibleCarModel  # noqa: E402
 from legocar.obs import beam_centers, bin_scan  # noqa: E402
 from legocar.params import NOMINAL  # noqa: E402
+import footprint  # noqa: E402  (isaac/footprint.py, numpy only)
 import movers as movers_mod  # noqa: E402  (isaac/movers.py; numpy only unless you author USD)
 
 N_BEAMS, N_RAW, OBS_MAX, CONTROL_DT = 36, 180, 3.0, 0.1
@@ -64,11 +69,12 @@ def controller(policy):
     return ctrl
 
 
-def run(course, start, movers, policy, mode, seconds=60.0) -> dict:
+def run(course, start, movers, policy, mode, seconds=60.0, wheels=False) -> dict:
     p = NOMINAL.with_(latency_jitter=0.0)
     car = (ReversibleCarModel if mode == "recover" else CarModel)(p, np.random.default_rng(0))
     car.reset(*start)
-    guard = {"none": None, "stop": FrontGuard(p), "recover": RecoveryGuard(p)}[mode]
+    gc = GuardConfig(wheels=footprint.WHEEL_BAND) if wheels else GuardConfig()
+    guard = {"none": None, "stop": FrontGuard(p, gc), "recover": RecoveryGuard(p, gc)}[mode]
     ctrl = controller(policy)
     x, y, th = car.pose
     for k in range(int(seconds / CONTROL_DT)):
@@ -81,21 +87,22 @@ def run(course, start, movers, policy, mode, seconds=60.0) -> dict:
         if guard:
             st, thr, _ = guard(st, thr, RAW_OFFSETS, r, t)
         car.send(st, thr)
-        prev = rect_corners(*car.pose, p.length, p.width)
-        for _ in range(10):
+        for i in range(10):
+            prev = car.pose
             car.step(0.01)
-        x, y, th = car.pose
+            x, y, th = car.pose
+            tt = t + (i + 1) * 0.01
+            part = footprint.touching(cull_segments(course.segments, np.array([x, y]), 0.3), x, y, th, wheels)
+            ms = movers_mod.all_segments(movers, tt)
+            mpart = None if part else footprint.touching(ms, x, y, th, wheels)
+            if part or mpart:
+                prog = course.project(np.array([x, y]))[1] / course.length
+                hit = "wall" if part else ("cart_into_car" if footprint.touching(ms, *prev, wheels) else "car_into_cart")
+                return {"result": "collision", "hit": hit, "part": part or mpart, "progress": prog, "time_s": round(tt, 2)}
         prog = course.project(np.array([x, y]))[1] / course.length
-        rect = rect_corners(x, y, th, p.length, p.width)
-        if rect_hits_segments(rect, cull_segments(course.segments, np.array([x, y]), 0.3)):
-            return {"result": "collision", "hit": "wall", "progress": prog, "time_s": t + CONTROL_DT}
-        ms = movers_mod.all_segments(movers, t + CONTROL_DT)
-        if len(ms) and rect_hits_segments(rect, ms):
-            hit = "cart_into_car" if rect_hits_segments(prev, ms) else "car_into_cart"
-            return {"result": "collision", "hit": hit, "progress": prog, "time_s": t + CONTROL_DT}
         if course.project(np.array([x, y]))[1] >= course.length - 0.2:
-            return {"result": "success", "hit": "", "progress": 1.0, "time_s": t + CONTROL_DT}
-    return {"result": "timeout", "hit": "", "progress": prog, "time_s": seconds}
+            return {"result": "success", "hit": "", "part": "", "progress": 1.0, "time_s": t + CONTROL_DT}
+    return {"result": "timeout", "hit": "", "part": "", "progress": prog, "time_s": seconds}
 
 
 def main():
@@ -105,7 +112,9 @@ def main():
     ap.add_argument("--trials", type=int, default=5)
     ap.add_argument("--movers", type=int, default=1)
     ap.add_argument("--mover-speed", type=float, default=0.15)
-    ap.add_argument("--csv", default=None, help="default results/guard_2d_movers<N>.csv")
+    ap.add_argument("--csv", default=None, help="default results/guard_2d_movers<N>[_wheels].csv")
+    ap.add_argument("--isaac-wheels", action="store_true", help="score Isaac's wheel colliders too (see above)")
+    ap.add_argument("--modes", nargs="+", default=list(MODES), choices=MODES)
     a = ap.parse_args()
 
     files = sorted({f for g in a.policies for f in glob.glob(g)})
@@ -118,10 +127,10 @@ def main():
             movers = (movers_mod.place_movers(course, a.movers, a.mover_speed, np.random.default_rng(40_000 + k))
                       if a.movers else [])
             for name, pol in ctrls:
-                for mode in MODES:
+                for mode in a.modes:
                     rows.append({"controller": name, "course": cname, "trial": k, "guard": mode,
-                                 **run(course, start, movers, pol, mode)})
-    out = Path(a.csv) if a.csv else ROOT / "results" / f"guard_2d_movers{a.movers}.csv"
+                                 **run(course, start, movers, pol, mode, wheels=a.isaac_wheels)})
+    out = Path(a.csv) if a.csv else ROOT / "results" / f"guard_2d_movers{a.movers}{'_wheels' if a.isaac_wheels else ''}.csv"
     out.parent.mkdir(exist_ok=True)
     with open(out, "w", newline="") as f:
         w = csv.DictWriter(f, list(rows[0]))
@@ -133,15 +142,16 @@ def main():
                                          sum(r["hit"] == "car_into_cart" for r in rs),
                                          sum(r["hit"] == "cart_into_car" for r in rs),
                                          sum(r["result"] == "timeout" for r in rs)))
-    print(f"2D, {a.movers} cart(s) at {a.mover_speed} m/s, {a.trials} trials per cell. "
+    print(f"2D, {a.movers} cart(s) at {a.mover_speed} m/s, {a.trials} trials per cell"
+          + (", Isaac wheel colliders count. " if a.isaac_wheels else ". ") +
           "success / wall / car drove into cart / cart moved into car / timeout")
-    print(f"{'controller':28s} {'course':7s}" + "".join(f"{m:>16s}" for m in MODES))
+    print(f"{'controller':28s} {'course':7s}" + "".join(f"{m:>16s}" for m in a.modes))
     for name, _ in ctrls:
         for cname in a.courses:
             print(f"{name:28s} {cname:7s}" + "".join(
                 f"{cell([r for r in rows if r['controller'] == name and r['course'] == cname and r['guard'] == m]):>16s}"
-                for m in MODES))
-    print(f"{'total':36s}" + "".join(f"{cell([r for r in rows if r['guard'] == m]):>16s}" for m in MODES))
+                for m in a.modes))
+    print(f"{'total':36s}" + "".join(f"{cell([r for r in rows if r['guard'] == m]):>16s}" for m in a.modes))
     print("rows:", out)
 
 
