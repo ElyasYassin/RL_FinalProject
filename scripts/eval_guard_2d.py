@@ -69,11 +69,11 @@ def controller(policy):
     return ctrl
 
 
-def run(course, start, movers, policy, mode, seconds=60.0, wheels=False) -> dict:
+def run(course, start, movers, policy, mode, seconds=60.0, wheels=False, noise_rng=None) -> dict:
     p = NOMINAL.with_(latency_jitter=0.0)
     car = (ReversibleCarModel if mode == "recover" else CarModel)(p, np.random.default_rng(0))
     car.reset(*start)
-    gc = GuardConfig(wheels=footprint.WHEEL_BAND) if wheels else GuardConfig()
+    gc = GuardConfig(wheels=footprint.WHEEL_CIRCLES) if wheels else GuardConfig()
     guard = {"none": None, "stop": FrontGuard(p, gc), "recover": RecoveryGuard(p, gc)}[mode]
     ctrl = controller(policy)
     x, y, th = car.pose
@@ -82,6 +82,9 @@ def run(course, start, movers, policy, mode, seconds=60.0, wheels=False) -> dict
         o = np.array([x + np.cos(th) * p.lidar_x, y + np.sin(th) * p.lidar_x])
         segs = np.concatenate([course.segments, movers_mod.all_segments(movers, t)]) if movers else course.segments
         r = raycast(o, th + RAW_OFFSETS, segs, p.lidar_max_range)
+        if noise_rng is not None:      # as isaac/drive_demo.py: datasheet noise, too-close returns read 0
+            r = r + noise_rng.normal(0, 1, N_RAW) * p.lidar_sigma(r)
+            r = np.where(r < p.lidar_min_range, 0.0, r)
         a = ctrl(r, max(car.v, 0.0))
         st, thr = float(a[0]), 30.0 + (float(np.clip(a[1], -1, 1)) + 1.0) * 15.0
         if guard:
@@ -114,6 +117,7 @@ def main():
     ap.add_argument("--mover-speed", type=float, default=0.15)
     ap.add_argument("--csv", default=None, help="default results/guard_2d_movers<N>[_wheels].csv")
     ap.add_argument("--isaac-wheels", action="store_true", help="score Isaac's wheel colliders too (see above)")
+    ap.add_argument("--lidar-noise", action="store_true", help="datasheet lidar noise, seeded 20000+k as in Isaac")
     ap.add_argument("--modes", nargs="+", default=list(MODES), choices=MODES)
     a = ap.parse_args()
 
@@ -129,7 +133,8 @@ def main():
             for name, pol in ctrls:
                 for mode in a.modes:
                     rows.append({"controller": name, "course": cname, "trial": k, "guard": mode,
-                                 **run(course, start, movers, pol, mode, wheels=a.isaac_wheels)})
+                                 **run(course, start, movers, pol, mode, wheels=a.isaac_wheels,
+                                       noise_rng=np.random.default_rng(20_000 + k) if a.lidar_noise else None)})
     out = Path(a.csv) if a.csv else ROOT / "results" / f"guard_2d_movers{a.movers}{'_wheels' if a.isaac_wheels else ''}.csv"
     out.parent.mkdir(exist_ok=True)
     with open(out, "w", newline="") as f:
