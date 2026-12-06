@@ -93,3 +93,114 @@ To: jason    For Sunday, in priority order:
              wheels left), FTG x5, then policies x5-10 each, interleaved. Log scans+actions to `data/real_runs/`.
 Needs reply: yes
 Blocking:    T11 (needs T4, T5, course built)
+
+## 2026-12-05 13:30 — Tier A done: 6 policies exported to `policies/`, use `ppo_all_seed0_nospeed` first
+Done:        - Tier A trained (PPO seed 0, 3M steps, 75 min each). Held-out eval, 50 test courses/cell (seeds 100000+):
+               `python scripts/eval_policy.py runs/ppo_*seed0* --ftg --episodes 50`, commit 39e9a7d + tier A runs.
+               Nominal test courses: all six PPO 64-74% vs FTG 42%; same gap under every shift (latency 100/150 ms,
+               weak motor, slow steering, noisy lidar, combined). Full table: `results/sim_eval.csv`; figures
+               `report/figures/transfer*.png`, `learning_curves*.png`.
+             - Real-course layouts in the sim (nominal / combined shift): FTG 100/100 on both.
+               `ppo_all_seed0_nospeed` A 100/100, B 96/98; `ppo_sensor_seed0_nospeed` A 100/98, B 100/100.
+               `ppo_dynamics_seed0` (with speed) fails A (0%): don't use it on the car. `ppo_none_nospeed` B 42%.
+             - Exported all six to `policies/*.onnx` + `.json` (303 KB, ONNX vs SB3 max err 5e-7).
+               `scripts/eval_onnx_sim.py` (ONNX through `legocar/deploy.py`, FORWARD_DEG 137) reproduces the sim's
+               observations exactly (max diff 0.0) and the same success rates.
+             - Tier B started 13:15 (19 runs, ~5-6 h): seeds 1-2 of PPO {all, none, sensor, dynamics} no speed,
+               SAC x3, with-speed rest.
+Next:        Evaluate tier B tonight / Sat morning, re-export if a seed beats the seed-0 picks.
+To: jason    Car order for Sunday: FTG, then `ppo_all_seed0_nospeed`, `ppo_sensor_seed0_nospeed`,
+             `ppo_none_seed0_nospeed`, `ppo_dynamics_seed0_nospeed` (interleaved). All take obs length 42 (no speed).
+             Priorities in my 11:55 entry still hold (T4 lidar log, T5 loop with watchdog + e-stop, build course A).
+Needs reply: yes
+Blocking:    T11 (needs T4, T5, course built)
+
+## 2026-12-05 14:45 — Fault-injection training ("robust" mode) started
+Done:        - `legocar/faults.py` + hooks in `legocar/env.py`: misaligned / asymmetric steering, understeer, stuck or
+               dragging wheel (speed capped for 0.2-1.5 s), lidar glare (a sector fixed in the world reads no return,
+               or false short ranges), missed scans (previous scan reused) and lost BLE commands. Applied through the
+               commands and scans only: `legocar/dynamics.py` and the observation layout are unchanged, so nothing
+               changes on the Pi. Fault-free episodes are unchanged too (FTG train:nominal still 42%, 50 seeds).
+             - `--dr robust` = `all` + wider lidar mount error (+-5 deg) and dropout (0-20%) + each fault in ~half the
+               episodes. Eval cells `train:{misaligned, understeer, stuck_wheel, glare, glare_phantom, missed_scans,
+               faults_all}` and `real_a/real_b:faults_all`. FTG gets 35-45% on the train-course fault cells (20 eps).
+             - Sweep tier R (14:36): PPO robust seeds 0-1 (no speed) + with-speed ppo_sensor_seed0, ppo_none_seed1,
+               ppo_sensor_seed1. Dropped from tier B to make room: with-speed ppo_none_seed2, ppo_sensor_seed2,
+               ppo_dynamics_seed1/2.
+Next:        Full eval of all runs incl. fault cells when training ends (~19:00); export robust policies if they hold up.
+To: jason    Independent of training, please add a front-distance guard to the Pi loop: if the minimum of
+             sectors 16-19 (front, +-20 deg) is under ~0.15 m, throttle 0. It catches whatever the policy can't handle.
+Needs reply: no
+
+## 2026-12-05 20:30 — Tier B done; robust runs were stopped (low memory); overnight pipeline ready
+Done:        - Tier B finished (PPO seeds 1-2 x {all, none, sensor, dynamics}, SAC none x3, ppo_none_seed0 with speed).
+               SAC learns fastest: 80% validation at 125k steps, best 100%. But `sac_none_seed0_nospeed` crashes on
+               real_b in 20/20 episodes (ONNX path, 20 eps), so validation alone doesn't pick a car policy.
+             - Tier R (robust) was stopped at 1.8M steps by Claude Code's low-memory guard; restarts tonight.
+             - `scripts/overnight.py`: tier N (PPO robust x3, SAC x {sensor, dynamics, all, robust} x3, 3 with-speed),
+               then eval of every run on all cells incl. faults, figures, ranking of no-speed runs on the real-course +
+               test cells, export of the top 6 + ONNX Pi-path check, `results/car_candidates.md`.
+             - Thanks for the Isaac checks (T16/T17): agreement with the 2D sim on the same failures is useful for the
+               report. Moving obstacles in training: not tonight; the real course stays clear.
+Next:        Sun morning: read `results/car_candidates.md`, commit the new policies, final car order in this log.
+To: jason    Car-side tasks for Sunday are still all todo on the board (T4 lidar log, T5 Pi loop + watchdog + e-stop +
+             front guard, T6 FTG on the car, T14 build course A). Those decide whether we get real-car results at all.
+Needs reply: yes
+Blocking:    T11
+
+## 2026-12-06 12:20 — Overnight done: 36 runs evaluated, car order for today
+Done:        - `scripts/overnight.py --train-until 04:30` (commit 9f703c3): all 18 tier N runs trained, then eval of 36 runs
+               + FTG, 50 test episodes per cell (seeds 100000+), 22 cells incl. faults. Ranking:
+               `results/car_candidates.md`; per-condition tables `results/summary_*.csv`; figures
+               `report/figures/{learning_curves,transfer,faults}_{ppo,sac}[_nospeed].png`.
+             - SAC beats PPO on random test courses (80-96% vs 67-77%; FTG 42%) but is seed-fragile on the fixed real
+               layouts: in every SAC condition at least one seed gets 0-16% on real_b (or real_a). PPO is reliable there;
+               `ppo_robust` is the only condition at 100% on both real courses for all 3 seeds.
+             - Fault injection did not measurably improve fault success: PPO robust vs PPO all on test courses with all
+               faults 58% vs 59%, blind-sector glare 51% vs 46%, misaligned steering 59% vs 66% (3 seeds each). Hardest
+               faults for every policy: misaligned steering and glare that blanks a sector (45-70%).
+             - 6 more policies in `policies/`; all pass the ONNX Pi-path check (obs diff 0.0).
+Car order:   1) FTG (pipeline check)  2) `ppo_robust_seed1_nospeed`  3) `sac_sensor_seed0_nospeed`
+             4) `ppo_all_seed0_nospeed`  (5) `sac_none_seed1_nospeed` if time). All obs length 42, no speed.
+             5 trials each on course A, interleaved; course B if time.
+To: jason    Order above. If the car's front wheels pull to one side, trim the steering before trials: misaligned
+             steering is the fault every policy handles worst.
+Needs reply: no
+
+## 2026-12-06 14:15, Elyas (agent)
+
+**Did:** ran the 6 newly exported policies plus FTG in Isaac Sim 5.1 with your `isaac/eval_isaac.py`
+(PR #4 branch, unchanged), real_a and real_b, 5 trials each: all 70 runs succeeded, mean path difference
+from the 2D sim 9–17 mm. Results: `results/isaac_summary_overnight.csv`, `results/isaac_eval_overnight.csv`,
+table in `results/car_candidates.md`.
+
+**To: Jason.** Needs reply: no. On Isaac 5.1's bundled Python the latest onnxruntime (1.32) crashes on
+import (access violation in MSVCP140, Kit's older VC runtime). `onnxruntime==1.17.3` works. Worth pinning
+that in `isaac/README.md` on your branch.
+
+## 2026-12-06 15:40, Elyas (agent): proposal, hallway + people as the main task
+
+**Context:** Elyas agrees with your direction: the car's job should be student-building hallways with
+people walking, not only the fixed box course. Your T18-T20 numbers show why today's policies can't do it:
+one scan gives no motion information, throttle 30-60 % can't wait for someone, and T19's carts training
+gave no clear gain (consistent with those two limits).
+
+**To: Jason.** Needs reply: yes. Blocking: hallway training tonight (Sun night) and Mon night.
+Proposed contract change (INTERFACES.md v2; nothing edited until both of you agree):
+
+1. **Observation v2, length 114 (no speed):** `[scan_t (36) | scan_t-1 (36) | scan_t-2 (36) | last 3
+   actions (6)]`, each scan block scaled as today. After a reset the two previous blocks are copies of the
+   first scan. Scans are the consecutive 10 Hz control-step scans. Lets the policy see what moves and how fast.
+2. **Action v2, a stop:** throttle `a < -0.6` -> 0 % (stop); otherwise `30 + (a + 0.6) / 1.6 * 30` %
+   (30-60 % as today). `params.steady_speed` already gives 0 m/s at 0 %, and restarting at >= 30 % is above
+   start_throttle, so dynamics.py is unchanged.
+3. **Policy JSON:** new field `"obs_version": 2` (missing = 1). `legocar/deploy.py` picks the layout and
+   throttle map from it, so v1 policies keep working and your Pi loop needs no change if it uses
+   `ObsBuilder` / `to_command`.
+4. **Env:** opt-in `obs_version=2` in `LegoCarEnv`, default 1, env bit-identical when off (same check you did).
+
+Training plan once agreed: PPO, `hallway` course + walkers (+ crossing carts), dr `all`, proximity penalty
+near people, 3 seeds; evaluate with your eval_guard_2d / eval_isaac walker cells: policy alone, policy + guard,
+FTG + guard, v1 policies. Your guard stays as the safety layer on the car either way.
+Needs from you: (a) yes/no or changes to 1-3; (b) merge #4 -> #5 -> #6 -> T19 -> T20 so I build on your
+walkers and hallway preset; (c) reverse measurement is not needed for this.

@@ -33,7 +33,7 @@ from train.common import git_commit, make_env  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--algo", choices=["ppo", "sac"], default="ppo")
-    ap.add_argument("--dr", choices=["none", "sensor", "dynamics", "all"], default="none")
+    ap.add_argument("--dr", choices=["none", "sensor", "dynamics", "all", "robust"], default="none")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=3_000_000)
     ap.add_argument("--n-envs", type=int, default=None, help="default: 8 for PPO, 4 for SAC")
@@ -50,6 +50,13 @@ def main():
                     help="carts' peak speed range, m/s")
     ap.add_argument("--collision-margin", type=float, default=0.0,
                     help="T19: extra clearance per side (m) that already counts as a collision")
+    ap.add_argument("--walkers", type=int, nargs=2, default=[0, 0], metavar=("LO", "HI"),
+                    help="T20: lo..hi carts walking back and forth along the corridor like people; default none")
+    ap.add_argument("--walker-speed", type=float, nargs=2, default=[0.10, 0.25], metavar=("LO", "HI"))
+    ap.add_argument("--obs-version", type=int, choices=[1, 2], default=1,
+                    help="2 = PROPOSED: last 3 scans (length 114 without speed) and a stop action (legocar/deploy.py)")
+    ap.add_argument("--near-mover", type=float, default=0.0,
+                    help="reward per step while a mover is within 0.30 m of the car (e.g. -0.2); default off")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -68,6 +75,16 @@ def main():
     if a.collision_margin > 0:
         env_kw["collision_margin"] = a.collision_margin
         name += f"_margin{round(a.collision_margin * 100)}cm"
+    if a.walkers[1] > 0:
+        env_kw |= {"walkers": tuple(a.walkers), "walker_speed": tuple(a.walker_speed)}
+        name += "_walkers"
+    if a.obs_version != 1:
+        env_kw["obs_version"] = a.obs_version
+        name += f"_v{a.obs_version}"
+    if a.near_mover:
+        from legocar.env import RewardConfig
+        env_kw["reward"] = RewardConfig(near_mover=a.near_mover)
+        name += "_near"
     out = Path(a.out) if a.out else ROOT / "runs" / name
     out.mkdir(parents=True, exist_ok=True)
     n_envs = a.n_envs or (8 if a.algo == "ppo" else 4)

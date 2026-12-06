@@ -1,10 +1,14 @@
 """Figures for the report from training runs and the held-out evaluation.
 
-  python scripts/eval_plots.py                     # all runs under runs/
-  python scripts/eval_plots.py --suffix _nospeed   # the no-speed variants
+  python scripts/eval_plots.py                     # runs with speed in the observation
+  python scripts/eval_plots.py --suffix _nospeed   # the no-speed variants (the car's layout)
 
-Writes report/figures/learning_curves<suffix>.png and transfer<suffix>.png, plus
-results/summary<suffix>.csv (mean and range over seeds per condition and cell).
+Per algorithm (PPO, SAC) writes report/figures/
+  learning_curves_<algo><suffix>.png   validation success during training
+  transfer_<algo><suffix>.png          held-out success: nominal, parameter shifts, real courses
+  faults_<algo><suffix>.png            held-out success under injected faults (legocar/faults.py)
+plus results/summary_<algo><suffix>.csv (mean and range over seeds per condition and cell),
+which is also the table view of the figures.
 """
 
 from __future__ import annotations
@@ -24,23 +28,32 @@ import numpy as np  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Categorical slots in fixed order (validated default palette, light mode); the
-# baseline is a neutral reference, not a series hue.
-CONDITIONS = [("ppo_none", "PPO, no randomization", "#257de0"),
-              ("ppo_sensor", "PPO, sensor randomization", "#f47230"),
-              ("ppo_dynamics", "PPO, dynamics randomization", "#00b894"),
-              ("sac_none", "SAC, no randomization", "#f2a600"),
-              ("ppo_all", "PPO, sensor + dynamics randomization", "#ee7fac")]
+# One hue per randomization condition, the same in every figure (validated default palette,
+# light mode, in this order). The baseline is a neutral reference, not a series hue.
+CONDITIONS = [("none", "no randomization", "#257de0"),
+              ("sensor", "sensor randomization", "#f47230"),
+              ("dynamics", "dynamics randomization", "#00b894"),
+              ("all", "sensor + dynamics randomization", "#f2a600"),
+              ("robust", "sensor + dynamics + fault injection", "#ee7fac")]
 FTG = ("ftg", "Follow-the-Gap (baseline)", "#666666")
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e6e6e6"
+ALGO_NAMES = {"ppo": "PPO", "sac": "SAC"}
 
-CELL_LABELS = {
+SHIFT_CELLS = {
     "train:nominal": "Nominal car", "empty:nominal": "No boxes", "narrow:nominal": "Narrow corridors",
     "train:latency_100ms": "Latency 100 ms", "train:latency_150ms": "Latency 150 ms",
     "train:weak_motor": "Weak, slow motor", "train:slow_steer": "Steering 2x slower",
     "train:lidar_noisy": "Noisy lidar", "train:combined": "Combined shift",
     "real_a:nominal": "Real course A", "real_b:nominal": "Real course B",
     "real_a:combined": "Real course A, combined shift", "real_b:combined": "Real course B, combined shift",
+}
+FAULT_CELLS = {
+    "train:nominal": "No fault (reference)",
+    "train:misaligned": "Misaligned steering", "train:understeer": "Understeer",
+    "train:stuck_wheel": "Stuck / dragging wheel", "train:glare": "Lidar glare (blind sector)",
+    "train:glare_phantom": "Lidar glare (false returns)", "train:missed_scans": "Missed scans, lost commands",
+    "train:faults_all": "All faults + combined shift",
+    "real_a:faults_all": "Real course A, all faults", "real_b:faults_all": "Real course B, all faults",
 }
 
 
@@ -54,16 +67,16 @@ def style(ax):
     ax.set_axisbelow(True)
 
 
-def runs_by_condition(suffix: str):
+def runs_by_condition(suffix: str, algo: str):
     groups = defaultdict(list)
     for d in sorted((ROOT / "runs").iterdir()):
-        m = re.fullmatch(r"(ppo|sac)_(none|sensor|dynamics|all)_seed(\d+)" + re.escape(suffix), d.name)
+        m = re.fullmatch(rf"{algo}_(none|sensor|dynamics|all|robust)_seed(\d+)" + re.escape(suffix), d.name)
         if m and (d / "val.csv").exists():
-            groups[f"{m[1]}_{m[2]}"].append(d)
+            groups[m[1]].append(d)
     return groups
 
 
-def learning_curves(groups, suffix, ftg):
+def learning_curves(groups, algo, tag, ftg):
     fig, ax = plt.subplots(figsize=(7.0, 4.2), dpi=200)
     style(ax)
     for key, label, color in CONDITIONS:
@@ -72,12 +85,14 @@ def learning_curves(groups, suffix, ftg):
         curves = []
         for d in groups[key]:
             a = np.genfromtxt(d / "val.csv", delimiter=",", names=True)
-            curves.append((a["steps"], a["success"]))
+            keep = np.r_[True, np.diff(a["steps"]) > 10_000]   # drop the extra end-of-run row
+            curves.append((a["steps"][keep], a["success"][keep]))
         n = min(len(c[0]) for c in curves)
         x = curves[0][0][:n] / 1e6
         y = np.array([c[1][:n] for c in curves])
         ax.fill_between(x, y.min(0), y.max(0), color=color, alpha=0.15, lw=0)
-        ax.plot(x, y.mean(0), color=color, lw=2, label=f"{label} (n={len(curves)} seeds)")
+        ax.plot(x, y.mean(0), color=color, lw=2,
+                label=f"{ALGO_NAMES[algo]}, {label} (n={len(curves)} seed{'s' if len(curves) > 1 else ''})")
     if ftg is not None:
         ax.axhline(ftg, color=FTG[2], lw=1.5, ls="--", label=f"{FTG[1]}, test courses")
     ax.set_ylim(0, 1.02)
@@ -88,28 +103,15 @@ def learning_curves(groups, suffix, ftg):
                  color=TEXT, fontsize=10, loc="left")
     ax.legend(frameon=False, fontsize=8, labelcolor=TEXT, loc="lower right")
     fig.tight_layout()
-    out = ROOT / "report" / "figures" / f"learning_curves{suffix}.png"
+    out = ROOT / "report" / "figures" / f"learning_curves{tag}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out)
     plt.close(fig)
     return out
 
 
-def transfer(groups, suffix, ftg_eval):
-    table = {}  # key -> cell -> list of success rates (one per seed)
-    for key, _, _ in CONDITIONS:
-        for d in groups.get(key, []):
-            if (d / "eval.json").exists():
-                for cell, r in json.loads((d / "eval.json").read_text())["results"].items():
-                    table.setdefault(key, defaultdict(list))[cell].append(r["success_rate"])
-    if ftg_eval:
-        table["ftg"] = {c: [r["success_rate"]] for c, r in ftg_eval["results"].items()}
-    if not table:
-        return None, None
-    cells = [c for c in CELL_LABELS if any(c in t for t in table.values())]
-    series = [c for c in CONDITIONS if c[0] in table] + ([FTG] if "ftg" in table else [])
-
-    fig, ax = plt.subplots(figsize=(7.0, 0.55 * len(cells) + 1.2), dpi=200)
+def _bars(table, series, cells, labels, title, out):
+    fig, ax = plt.subplots(figsize=(7.0, 0.55 * len(cells) + 1.6), dpi=200)
     style(ax)
     ax.grid(axis="y", visible=False)
     h = 0.8 / len(series)
@@ -124,40 +126,69 @@ def transfer(groups, suffix, ftg_eval):
         if multi.any():
             ax.errorbar(m[multi], ys[multi], xerr=[m[multi] - lo[multi], hi[multi] - m[multi]],
                         fmt="none", ecolor=TEXT2, elinewidth=0.8, capsize=1.5)
-    ax.set_yticks(np.arange(len(cells)), [CELL_LABELS[c] for c in cells], color=TEXT, fontsize=9)
+    ax.set_yticks(np.arange(len(cells)), [labels[c] for c in cells], color=TEXT, fontsize=9)
     ax.invert_yaxis()
     ax.set_xlim(0, 1)
     ax.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
-    n_ep = ftg_eval["episodes"] if ftg_eval else ""
-    ax.set_title(f"Success on {n_ep} held-out test courses (mean over seeds; whiskers = range)",
-                 color=TEXT, fontsize=10, loc="left")
+    fig.suptitle(title, color=TEXT, fontsize=10, x=0.02, ha="left")
     ax.legend(frameon=False, fontsize=8, labelcolor=TEXT, loc="upper center", bbox_to_anchor=(0.5, -0.06),
               ncol=2)
     fig.tight_layout()
-    out = ROOT / "report" / "figures" / f"transfer{suffix}.png"
     fig.savefig(out)
     plt.close(fig)
+    return out
 
-    summ = ROOT / "results" / f"summary{suffix}.csv"
+
+def transfer(groups, algo, tag, ftg_eval):
+    table = {}  # key -> cell -> list of success rates (one per seed)
+    for key, _, _ in CONDITIONS:
+        for d in groups.get(key, []):
+            if (d / "eval.json").exists():
+                for cell, r in json.loads((d / "eval.json").read_text())["results"].items():
+                    table.setdefault(key, defaultdict(list))[cell].append(r["success_rate"])
+    if ftg_eval:
+        table["ftg"] = {c: [r["success_rate"]] for c, r in ftg_eval["results"].items()}
+    if not any(k != "ftg" for k in table):
+        return []
+    series = [(k, f"{ALGO_NAMES[algo]}, {lab}", col) for k, lab, col in CONDITIONS if k in table] + \
+        ([FTG] if "ftg" in table else [])
+    n_ep = ftg_eval["episodes"] if ftg_eval else ""
+    outs = []
+    for name, labels, what in (("transfer", SHIFT_CELLS, "held-out test courses"),
+                               ("faults", FAULT_CELLS, "held-out test courses with injected faults")):
+        cells = [c for c in labels if any(c in t for t in table.values())]
+        if len(cells) > 1:
+            outs.append(_bars(table, series, cells, labels,
+                              f"Success on {n_ep} {what}\n(mean over seeds; whiskers = range)",
+                              ROOT / "report" / "figures" / f"{name}{tag}.png"))
+
+    summ = ROOT / "results" / f"summary{tag}.csv"
     summ.parent.mkdir(parents=True, exist_ok=True)
+    all_cells = list(dict.fromkeys(list(SHIFT_CELLS) + list(FAULT_CELLS)))
     with open(summ, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["condition", "cell", "n_seeds", "success_mean", "success_min", "success_max"])
         for key, _, _ in series:
-            for c in cells:
+            for c in all_cells:
                 v = table[key].get(c, [])
                 if v:
-                    w.writerow([key, c, len(v), f"{np.mean(v):.3f}", f"{np.min(v):.3f}", f"{np.max(v):.3f}"])
-    return out, summ
+                    w.writerow([f"{algo}_{key}" if key != "ftg" else key, c, len(v),
+                                f"{np.mean(v):.3f}", f"{np.min(v):.3f}", f"{np.max(v):.3f}"])
+    return outs + [summ]
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--suffix", default="", help='"" for the main runs, "_nospeed" for the no-speed variants')
+    ap.add_argument("--suffix", default="", help='"" for the with-speed runs, "_nospeed" for the no-speed variants')
+    ap.add_argument("--algo", nargs="+", default=["ppo", "sac"], choices=list(ALGO_NAMES))
     a = ap.parse_args()
-    groups = runs_by_condition(a.suffix)
     fe = ROOT / "runs" / "ftg" / "eval.json"
     ftg_eval = json.loads(fe.read_text()) if fe.exists() else None
     ftg_nom = ftg_eval["results"]["train:nominal"]["success_rate"] if ftg_eval else None
-    print(learning_curves(groups, a.suffix, ftg_nom))
-    print(*transfer(groups, a.suffix, ftg_eval))
+    for algo in a.algo:
+        groups = runs_by_condition(a.suffix, algo)
+        if not groups:
+            continue
+        tag = f"_{algo}{a.suffix}"
+        print(learning_curves(groups, algo, tag, ftg_nom))
+        print(*transfer(groups, algo, tag, ftg_eval), sep="\n")

@@ -1,0 +1,15 @@
+controller,course,trials,errors,success,collision,timeout,mean_progress,mean_dev_m
+ftg,real_a,5,0,5,0,0,0.972,0.009
+ftg,real_b,5,0,5,0,0,0.963,0.011
+ppo_robust_seed1_nospeed,real_a,5,0,5,0,0,0.973,0.014
+ppo_robust_seed1_nospeed,real_b,5,0,5,0,0,0.961,0.014
+sac_all_seed0_nospeed,real_a,5,0,5,0,0,0.972,0.014
+sac_all_seed0_nospeed,real_b,5,0,5,0,0,0.962,0.016
+sac_all_seed2_nospeed,real_a,5,0,5,0,0,0.973,0.017
+sac_all_seed2_nospeed,real_b,5,0,5,0,0,0.962,0.014
+sac_none_seed1_nospeed,real_a,5,0,5,0,0,0.973,0.017
+sac_none_seed1_nospeed,real_b,5,0,5,0,0,0.965,0.017
+sac_sensor_seed0_nospeed,real_a,5,0,5,0,0,0.972,0.014
+sac_sensor_seed0_nospeed,real_b,5,0,5,0,0,0.964,0.017
+sac_sensor_seed1_nospeed,real_a,5,0,5,0,0,0.974,0.016
+sac_sensor_seed1_nospeed,real_b,5,0,5,0,0,0.963,0.015

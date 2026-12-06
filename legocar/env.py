@@ -9,7 +9,9 @@ import numpy as np
 from gymnasium import spaces
 
 from .courses import Course, CourseConfig, generate_course
+from .deploy import N_SCANS, throttle_from_action
 from .dynamics import CarModel
+from .faults import NO_FAULTS, Faults, FaultState, sample_robust
 from .geometry import cull_segments, raycast, rect_corners, rect_hits_segments
 from .movers import all_segments, place_movers, place_walkers
 from .obs import bin_scan
@@ -22,6 +24,8 @@ class RewardConfig:
     collision: float = -10.0
     steer_change: float = -0.05  # per unit change of the steering command
     finish: float = 5.0
+    near_mover: float = 0.0      # per step while a mover is within near_dist of the car outline (0 = off)
+    near_dist: float = 0.30      # m
 
 
 class LegoCarEnv(gym.Env):
@@ -34,6 +38,7 @@ class LegoCarEnv(gym.Env):
       "params": CarParams to use instead of sampling (for fixed or shifted evaluation)
       "course": a Course to use instead of generating one
       "movers": a list of legocar.movers.Mover to use instead of placing them
+      "faults": Faults to inject (legocar/faults.py); dr_mode "robust" samples them
 
     Optional, off by default (T19; with the defaults the env is unchanged, RNG stream included):
       movers=(lo, hi): each episode places lo..hi carts (legocar/movers.py) that slide back and
@@ -55,7 +60,7 @@ class LegoCarEnv(gym.Env):
                  nominal: CarParams = NOMINAL, render_mode: str | None = None,
                  movers: tuple[int, int] = (0, 0), mover_speed: tuple[float, float] = (0.08, 0.25),
                  collision_margin: float = 0.0, walkers: tuple[int, int] = (0, 0),
-                 walker_speed: tuple[float, float] = (0.10, 0.25)):
+                 walker_speed: tuple[float, float] = (0.10, 0.25), obs_version: int = 1):
         assert n_raw_beams % n_beams == 0, "n_raw_beams must be a multiple of n_beams"
         self.dr_mode = dr_mode
         self.course_cfg = course
@@ -77,12 +82,15 @@ class LegoCarEnv(gym.Env):
         self.n_walkers = (int(walkers[0]), int(walkers[1]))
         self.walker_speed = (float(walker_speed[0]), float(walker_speed[1]))
         self.control_dt = self.n_sub * physics_dt
+        self.obs_version = int(obs_version)      # 2 = PROPOSED: last 3 scans + stop action (legocar/deploy.py)
+        self.n_scans = N_SCANS[self.obs_version]
         self.movers: list = []
         self._t = 0.0
 
-        obs_dim = n_beams + int(include_speed) + 2 * n_action_hist
-        low = np.concatenate([np.zeros(n_beams), np.zeros(int(include_speed)), -np.ones(2 * n_action_hist)])
-        high = np.concatenate([np.ones(n_beams), np.full(int(include_speed), 2.0), np.ones(2 * n_action_hist)])
+        nb = self.n_scans * n_beams
+        obs_dim = nb + int(include_speed) + 2 * n_action_hist
+        low = np.concatenate([np.zeros(nb), np.zeros(int(include_speed)), -np.ones(2 * n_action_hist)])
+        high = np.concatenate([np.ones(nb), np.full(int(include_speed), 2.0), np.ones(2 * n_action_hist)])
         self.observation_space = spaces.Box(low.astype(np.float32), high.astype(np.float32), (obs_dim,), np.float32)
         self.action_space = spaces.Box(-1.0, 1.0, (2,), np.float32)
 
@@ -93,6 +101,8 @@ class LegoCarEnv(gym.Env):
 
     # ------------------------------------------------------------------ helpers
     def throttle_pct(self, a: float) -> float:
+        if self.obs_version != 1:
+            return throttle_from_action(a, self.obs_version, self.throttle_range)
         lo, hi = self.throttle_range
         return lo + (float(np.clip(a, -1, 1)) + 1.0) * 0.5 * (hi - lo)
 
@@ -117,6 +127,8 @@ class LegoCarEnv(gym.Env):
         r = np.where(r < p.lidar_min_range, 0.0, r)          # too close reads invalid, as on the sensor
         if p.lidar_dropout > 0:
             r = np.where(self.np_random.random(r.shape) < p.lidar_dropout, 0.0, r)
+        if self._fs is not None:
+            r = self._fs.scan(r, world)
         # the policy believes beams point along _raw_offsets (mount yaw error is unknown to it)
         self._last_raw = r          # raw ranges at _raw_offsets, as the sensor would report them
         return bin_scan(self._raw_offsets, r, self.n_beams, self.obs_max_range)
@@ -147,9 +159,24 @@ class LegoCarEnv(gym.Env):
             return True
         return False
 
+    def _near_mover(self) -> bool:
+        x, y, th = self.car.pose
+        p, d = self.params, self.rcfg.near_dist
+        fp = rect_corners(x + p.body_x_offset * np.cos(th), y + p.body_x_offset * np.sin(th), th,
+                          p.length + 2 * d, p.width + 2 * d)
+        return rect_hits_segments(fp, all_segments(self.movers, self._t))
+
     def _obs(self) -> np.ndarray:
-        self._last_scan = self._scan()
+        if self._fs is not None and self._fs.stale():
+            self._last_scan = self._fs.last_scan          # missed scan: the previous one is reused
+        else:
+            self._last_scan = self._scan()
+            if self._fs is not None:
+                self._fs.last_scan = self._last_scan
         parts = [self._last_scan / self.obs_max_range]
+        if self.n_scans > 1:     # v2: newest first; after a reset the history is the first scan
+            self._scan_hist = ([parts[0]] + (self._scan_hist or [parts[0]] * self.n_scans))[:self.n_scans]
+            parts = list(self._scan_hist)
         if self.include_speed:
             v = self.car.v + self.np_random.normal(0.0, self.params.speed_obs_noise) if self.params.speed_obs_noise > 0 else self.car.v
             parts.append([np.clip(v, 0.0, 2.0)])
@@ -160,7 +187,16 @@ class LegoCarEnv(gym.Env):
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         super().reset(seed=seed)
         options = options or {}
-        self.params = options.get("params") or sample_params(self.np_random, self.dr_mode, self.nominal)
+        faults = options.get("faults")
+        if options.get("params") is not None:
+            self.params = options["params"]
+        elif self.dr_mode == "robust":
+            self.params, sampled = sample_robust(self.np_random, self.nominal)
+            faults = faults if faults is not None else sampled
+        else:
+            self.params = sample_params(self.np_random, self.dr_mode, self.nominal)
+        self.faults: Faults = faults if faults is not None else NO_FAULTS
+        self._fs = None
         self.course = options.get("course") or generate_course(self.np_random, self.course_cfg)
         self._segs = self.course.segments
 
@@ -185,20 +221,30 @@ class LegoCarEnv(gym.Env):
             n = int(self.np_random.integers(self.n_walkers[0], self.n_walkers[1] + 1))
             speed = float(self.np_random.uniform(*self.walker_speed))
             self.movers = self.movers + place_walkers(self.course, n, speed, self.np_random)
+        # created after the course and pose draws, so fault-free episodes use the RNG as before
+        self._fs = FaultState(self.faults, self.np_random) if self.faults.any else None
 
         self._idx, self._s, _ = self.course.project(xy)
         self._s_max = self._s
         self._hist = [[0.0, -1.0] for _ in range(self.n_hist)]
         self._steps = 0
+        self._scan_hist = []
         obs = self._obs()
         return obs, self._info(collided=False, success=False)
 
     def step(self, action):
         a = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         prev_steer = self._hist[-1][0]
-        self.car.send(a[0], self.throttle_pct(a[1]))
+        if self._fs is None:
+            self.car.send(a[0], self.throttle_pct(a[1]))
+        else:
+            cmd = self._fs.command(float(a[0]), self.throttle_pct(a[1]), self.car.v)
+            if cmd is not None:
+                self.car.send(*cmd)
         for _ in range(self.n_sub):
             self.car.step(self.physics_dt)
+            if self._fs is not None:
+                self._fs.physics(self.car, self.physics_dt)
         self._steps += 1
         self._t = self._steps * self.control_dt
         self._hist = self._hist[1:] + [[float(a[0]), float(a[1])]]
@@ -212,6 +258,8 @@ class LegoCarEnv(gym.Env):
         collided = self._collided()
         success = s >= self.course.length - 0.2
         reward = self.rcfg.progress * ds + self.rcfg.steer_change * abs(a[0] - prev_steer)
+        if self.rcfg.near_mover and self.movers and not collided and self._near_mover():
+            reward += self.rcfg.near_mover
         if collided:
             reward += self.rcfg.collision
         elif success:

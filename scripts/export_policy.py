@@ -25,9 +25,10 @@ from train.common import TEST_SEED0, git_commit, make_env  # noqa: E402
 from train.export import export_onnx  # noqa: E402
 
 
-def sample_obs(include_speed: bool, n: int = 200) -> np.ndarray:
+def sample_obs(include_speed: bool, n: int = 200, obs_version: int = 1) -> np.ndarray:
     """Real observations from rollouts with random actions, for checking the export."""
-    env = make_env("sensor", "train", include_speed).unwrapped
+    kw = {"obs_version": obs_version} if obs_version != 1 else {}
+    env = make_env("sensor", "train", include_speed, **kw).unwrapped
     obs, _ = env.reset(seed=TEST_SEED0 + 999)
     out = []
     for _ in range(n):
@@ -42,14 +43,20 @@ def export_run(run: Path, which: str, out_dir: Path) -> Path:
     cfg = json.loads((run / "config.json").read_text())
     algo = {"ppo": PPO, "sac": SAC}[cfg["algo"]]
     model = algo.load(run / f"{which}.zip", device="cpu")
+    ver = int(cfg.get("obs_version", 1))
     meta = {
         "name": cfg["name"], "algo": cfg["algo"], "dr_mode": cfg["dr"], "seed": cfg["seed"],
         "include_speed": cfg["include_speed"], "checkpoint": which,
         "training_steps": int(model.num_timesteps), "train_commit": cfg.get("commit"),
         "export_commit": git_commit(),
-        "obs_layout": "36 binned ranges / 3.0, " + ("speed m/s (clip 0..2), " if cfg["include_speed"] else "")
+        "obs_version": ver,
+        "obs_layout": ("36 binned ranges / 3.0, " if ver == 1 else
+                       "3 scans of 36 binned ranges / 3.0, newest first (copies of the first scan after a reset), ")
+                      + ("speed m/s (clip 0..2), " if cfg["include_speed"] else "")
                       + "last 3 actions [steer, throttle] oldest first",
-        "action": "[steer, throttle] in [-1, 1]; steer +1 = full left; throttle_pct = 30 + (a+1)/2*30",
+        "action": "[steer, throttle] in [-1, 1]; steer +1 = full left; " +
+                  ("throttle_pct = 30 + (a+1)/2*30" if ver == 1 else
+                   "throttle a < -0.6 -> 0 % (stop), else 30 + (a+0.6)/1.6*30"),
         "control_rate_hz": 10,
     }
     ev = run / "eval.json"
@@ -58,7 +65,7 @@ def export_run(run: Path, which: str, out_dir: Path) -> Path:
         meta["eval"] = {k: {kk: vv for kk, vv in v.items() if kk != "per_episode"} for k, v in e["results"].items()}
         meta["eval_command"] = e.get("command")
     path = out_dir / f"{cfg['name']}.onnx"
-    meta = export_onnx(model, path, meta, check_obs=sample_obs(cfg["include_speed"]))
+    meta = export_onnx(model, path, meta, check_obs=sample_obs(cfg["include_speed"], obs_version=ver))
     print(f"{path}: {meta['size_bytes'] / 1024:.0f} KB, max |onnx - sb3| = {meta['onnx_check_max_abs_err']:.1e}")
     return path
 

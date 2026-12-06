@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 
-from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees, to_command  # noqa: E402
+from legocar.deploy import N_BEAMS, N_SCANS, STOP_BELOW, ObsBuilder, OnnxPolicy, car_to_raw_degrees, to_command  # noqa: E402
 from legocar.params import NOMINAL  # noqa: E402
 from train.common import SHIFTS, TEST_SEED0, make_env  # noqa: E402
 
@@ -37,8 +37,10 @@ def main():
     a = ap.parse_args()
 
     policy = OnnxPolicy(a.onnx)
-    env = make_env("none", a.course, policy.include_speed).unwrapped
-    builder = ObsBuilder(policy.include_speed, a.forward_deg)
+    ver = policy.version
+    env = make_env("none", a.course, policy.include_speed, **({"obs_version": ver} if ver != 1 else {})).unwrapped
+    builder = ObsBuilder(policy.include_speed, a.forward_deg, version=ver)
+    i_speed = N_SCANS[ver] * N_BEAMS
     raw_deg = car_to_raw_degrees(env._raw_offsets, a.forward_deg)
     outcomes, max_diff = [], 0.0
     for ep in range(a.episodes):
@@ -46,14 +48,18 @@ def main():
         builder.reset()
         done = False
         while not done:
-            speed = float(sim_obs[36]) if policy.include_speed else None   # the "measured" speed
+            speed = float(sim_obs[i_speed]) if policy.include_speed else None   # the "measured" speed
             obs = builder.build(raw_deg, env._last_raw, speed)
             max_diff = max(max_diff, float(np.abs(obs - sim_obs).max()))
             action = policy(obs)
             builder.record(action)
-            steer, thr = to_command(action)
+            steer, thr = to_command(action, ver)
             # back to the env's action units (the env applies the same throttle map)
-            sim_obs, _, term, trunc, info = env.step(np.array([steer, (thr - 30.0) / 15.0 - 1.0]))
+            if ver == 1:
+                a_thr = (thr - 30.0) / 15.0 - 1.0
+            else:
+                a_thr = -1.0 if thr == 0.0 else STOP_BELOW + (thr - 30.0) / 30.0 * (1.0 - STOP_BELOW)
+            sim_obs, _, term, trunc, info = env.step(np.array([steer, a_thr]))
             done = term or trunc
         outcomes.append("S" if info["success"] else "C" if info["collision"] else "T")
     succ = outcomes.count("S") / len(outcomes)

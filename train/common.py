@@ -16,6 +16,7 @@ import gymnasium as gym
 import numpy as np
 
 import legocar  # noqa: F401  (registers LegoCar-v0)
+from legocar.faults import Faults
 from legocar.params import NOMINAL, CarParams
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,8 +53,29 @@ SHIFTS: dict[str, CarParams] = {
 }
 
 
+# Fault conditions (legocar/faults.py): things breaking rather than parameters drifting.
+# Magnitudes sit at or just past the edge of the "robust" training ranges. Policies
+# trained without "robust" never saw any of these.
+FAULTS: dict[str, tuple[CarParams, Faults]] = {
+    "misaligned": (NOMINAL, Faults(steer_bias=0.15, steer_asym=0.2)),
+    "understeer": (NOMINAL, Faults(understeer=0.6)),
+    "stuck_wheel": (NOMINAL, Faults(stick_rate=0.08, stick_depth=(0.5, 1.0))),
+    "glare": (NOMINAL, Faults(glare_on=0.10, glare_width_deg=45.0)),
+    "glare_phantom": (NOMINAL, Faults(glare_on=0.10, glare_width_deg=45.0, glare_mode="phantom")),
+    "missed_scans": (NOMINAL, Faults(scan_stale=0.10, cmd_drop=0.10)),
+    "faults_all": (SHIFTS["combined"], Faults(steer_bias=0.08, steer_asym=0.1, understeer=0.3,
+                                              stick_rate=0.05, glare_on=0.05, scan_stale=0.05, cmd_drop=0.05)),
+}
+
+
+def condition(name: str) -> tuple[CarParams, Faults | None]:
+    """Evaluation condition by name: a parameter shift (SHIFTS) or a fault (FAULTS)."""
+    return FAULTS[name] if name in FAULTS else (SHIFTS[name], None)
+
+
 def run_episodes(policy_fn, n: int, course: str = "train", params: CarParams | None = None,
-                 include_speed: bool = True, seed0: int = TEST_SEED0, env_kwargs: dict | None = None) -> dict:
+                 include_speed: bool = True, seed0: int = TEST_SEED0, env_kwargs: dict | None = None,
+                 faults: Faults | None = None) -> dict:
     """Roll out a deterministic policy `policy_fn(obs) -> action` on n fixed courses.
 
     Returns success / collision / timeout rates, mean progress, mean speed and the
@@ -64,7 +86,7 @@ def run_episodes(policy_fn, n: int, course: str = "train", params: CarParams | N
     p = params if params is not None else NOMINAL
     out = {"success": [], "collision": [], "progress": [], "speed": [], "steps": []}
     for i in range(n):
-        obs, _ = env.reset(seed=seed0 + i, options={"params": p})
+        obs, _ = env.reset(seed=seed0 + i, options={"params": p, "faults": faults})
         done, speeds, steps = False, [], 0
         while not done:
             obs, _, term, trunc, info = env.step(policy_fn(obs))
