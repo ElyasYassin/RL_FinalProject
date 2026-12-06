@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=3_000_000)
     ap.add_argument("--n-envs", type=int, default=None, help="default: 8 for PPO, 4 for SAC")
-    ap.add_argument("--course", default="train")
+    ap.add_argument("--course", default="train", help="preset, or several joined by + (one drawn per episode, T21)")
     ap.add_argument("--no-speed", action="store_true", help="drop speed from the observation (length 42)")
     ap.add_argument("--val-every", type=int, default=None, help="default: 100k (PPO), 25k (SAC)")
     ap.add_argument("--val-episodes", type=int, default=30)
@@ -79,6 +79,8 @@ def main():
     if a.walkers[1] > 0:
         env_kw |= {"walkers": tuple(a.walkers), "walker_speed": tuple(a.walker_speed)}
         name += "_walkers"
+    if a.course != "train":
+        name += "_" + a.course.replace("+", "-")     # T21: e.g. _train-narrow-hallway (one preset per episode)
     if a.init:
         name += "_cont"
     out = Path(a.out) if a.out else ROOT / "runs" / name
