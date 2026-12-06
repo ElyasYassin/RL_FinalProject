@@ -82,6 +82,7 @@ run is slower while shaders compile.
 | `--floor` | vct | floor texture: `vct`, `checker`, `concrete`, `wood`, `carpet`, `asphalt` (visual only) |
 | `--movers`, `--mover-speed` | 0, 0.15 | carts sliding back and forth across the corridor, peak speed in m/s |
 | `--hold` | | with `--gui`: seconds to show the result, then exit (default: wait for the window to close) |
+| `--guard` | off | front guard after the controller (`legocar/guard.py`): slow to 30 % / stop when the path ahead is blocked |
 | `--assets-dir` | | build the USD files in this folder (exports in its `exports/`) instead of `isaac/assets` and `isaac/exports` |
 | `--seconds` | 60 | time limit |
 | `--fps`, `--width`, `--height` | 15, 1280, 720 | video settings |
@@ -157,6 +158,22 @@ isaac\run.bat isaac\variety_loop.py --episodes 40 --ftg --policies policies/*.on
 With `--gui` each episode opens a window, drives in real time, shows the result for 4 s and
 the next one starts; close the window while the car is driving to stop. Every episode is
 appended to `results/isaac_variety.csv` (or `--csv`).
+
+### Front guard (`--guard`)
+
+The policy's throttle is 30–60 % (DECISIONS #4), so it can slow to 0.21 m/s but never stop.
+`--guard` adds `legocar/guard.py` after the controller, the same code the Pi loop will run. It
+looks at the lidar points in the strip the car is about to drive through: the car's width plus
+2 cm on each side, starting at the front bumper and bent along the commanded steering arc.
+
+- Nearest point closer than 0.45 m: throttle capped at 30 %.
+- Closer than 0.15 m: throttle 0, and the car stops.
+- After a stop: it goes again once the nearest point is farther than 0.25 m.
+
+Steering always passes through, and the policy's observation is unchanged. `log.json` gets
+`guard` (stops, seconds stopped and slowed), and with carts `mover_contact` records whether the
+car drove into the cart (`front`) or the cart slid into its side (`side`). `eval_isaac.py
+--guard` and `variety_loop.py --guard` pass it on.
 
 ### Open the scene in the Isaac Sim app
 

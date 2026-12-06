@@ -58,6 +58,9 @@ ap.add_argument("--gui-wait", type=float, default=10.0, help="seconds parked bef
 ap.add_argument("--movers", type=int, default=0,
                 help="carts that slide back and forth across the corridor (isaac/movers.py); never seen in training")
 ap.add_argument("--mover-speed", type=float, default=0.15, help="peak cart speed, m/s (the car drives 0.21-0.52)")
+ap.add_argument("--guard", action="store_true",
+                help="front guard after the controller (legocar/guard.py): slow to 30 %% when something is in the "
+                     "path within 0.45 m of the bumper, stop within 0.15 m, go again above 0.25 m")
 ap.add_argument("--plain", action="store_true",
                 help="no furnished room around the course when rendering (the room is visual only either way)")
 ap.add_argument("--width", type=int, default=1280)
@@ -94,6 +97,7 @@ from legocar.courses import REAL_COURSES, CourseConfig, generate_course  # noqa:
 from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees  # noqa: E402
 from legocar.dynamics import CarModel  # noqa: E402
 from legocar.ftg import follow_the_gap  # noqa: E402
+from legocar.guard import FrontGuard  # noqa: E402
 from legocar.geometry import cull_segments, rect_corners, rect_hits_segments  # noqa: E402
 from legocar.obs import beam_centers, bin_scan  # noqa: E402
 from legocar.params import NOMINAL  # noqa: E402
@@ -174,6 +178,16 @@ def hits_mover(movers, t, x, y, th):
     return bool(len(segs)) and rect_hits_segments(rect_corners(x, y, th, NOMINAL.length, NOMINAL.width), segs)
 
 
+def mover_contact(movers, t, x, y, th):
+    """Where the nearest cart is when they touch: "front" if its centre is ahead of the bumper (the car
+    drove into it), else "side" (it slid into the car's side). Returns (kind, [x, y] in the car frame)."""
+    c, s = np.cos(th), np.sin(th)
+    rel = np.array([m.center(t) for m in movers]) - np.array([x, y])
+    fx, fy = rel[:, 0] * c + rel[:, 1] * s, -rel[:, 0] * s + rel[:, 1] * c
+    k = int(np.argmin(np.hypot(fx, fy)))
+    return ("front" if fx[k] > NOMINAL.length / 2 else "side"), [round(float(fx[k]), 3), round(float(fy[k]), 3)]
+
+
 # ------------------------------------------------------------------ assets
 def build_assets(course, tag, start):
     assets = Path(args.assets_dir) if args.assets_dir else HERE / "assets"
@@ -241,6 +255,7 @@ def run_2d(course, start, seconds, movers=()):
     car = CarModel(p, np.random.default_rng(0))
     car.reset(*start)
     ctrl = make_controller(course)
+    guard = FrontGuard(p) if args.guard else None
     traj = []
     from legocar.geometry import raycast
     for k in range(int(seconds / CONTROL_DT)):
@@ -251,7 +266,10 @@ def run_2d(course, start, seconds, movers=()):
         segs = np.concatenate([course.segments, movers_mod.all_segments(movers, t)]) if movers else course.segments
         r = raycast(o, th + RAW_OFFSETS, segs, p.lidar_max_range)
         a = ctrl(x, y, th, r, car.v)
-        car.send(a[0], throttle_pct(a[1]))
+        thr = throttle_pct(a[1])
+        if guard:
+            thr, _ = guard(a[0], thr, RAW_OFFSETS, r)
+        car.send(a[0], thr)
         for _ in range(10):
             car.step(0.01)
         x, y, th = car.pose
@@ -318,6 +336,8 @@ def main():
     model = CarModel(p, np.random.default_rng(args.seed if args.trial < 0 else 30_000 + args.trial))
     model.reset(*start)
     ctrl = make_controller(course)
+    guard = FrontGuard(p) if args.guard else None
+    guard_steps = {"go": 0, "slow": 0, "stop": 0}
     sqi = get_physx_scene_query_interface()
     L, T, R = lego_car.WHEELBASE, lego_car.TRACK, lego_car.WHEEL_R
     wheel_y = np.array([T / 2, -T / 2, T / 2, -T / 2])
@@ -358,7 +378,17 @@ def main():
             v_fwd = float(vel[0] * np.cos(th) + vel[1] * np.sin(th))   # what a wheel encoder would report
             a = ctrl(x, y, th, raw, v_fwd)
             state["action"] = a
-            model.send(a[0], throttle_pct(a[1]))
+            thr = throttle_pct(a[1])
+            if guard:
+                was_stopped = guard.stopped
+                thr, ginfo = guard(a[0], thr, RAW_OFFSETS, raw)
+                guard_steps[ginfo["state"]] += 1
+                if guard.stopped != was_stopped:
+                    j = ginfo["index"]
+                    print(f"[demo] guard {'stop' if guard.stopped else 'go'} at t={state['t']:.1f}s, path free "
+                          f"{ginfo['d_path']:.2f} m" + (f" (beam {np.rad2deg(RAW_OFFSETS[j]):+.0f} deg, {raw[j]:.3f} m)"
+                                                         if j is not None else ""), flush=True)
+            model.send(a[0], thr)
             state["idx"], s_now, lat = course.project(np.array([x, y]), hint=state["idx"])
             state["traj"].append((state["t"], x, y, th, float(np.hypot(vel[0], vel[1])), model.v, float(a[0]), float(a[1]), s_now, float(pos[2])))
             if collided(course, x, y, th):
@@ -366,6 +396,7 @@ def main():
             elif hits_mover(movers, state["t"], x, y, th):
                 state["done"] = "collision"
                 state["hit_mover"] = True
+                state["mover_contact"] = mover_contact(movers, state["t"], x, y, th)
             elif s_now >= course.length - 0.2:
                 state["done"] = "success"
             elif state["t"] > args.seconds:
@@ -523,7 +554,10 @@ def main():
         "policy": Path(args.policy).name if POLICY else None, "trial": args.trial,
         "start_pose": [round(v, 4) for v in start],
         "result": state["done"], "hit_mover": bool(state.get("hit_mover", False)),
+        "mover_contact": state.get("mover_contact"),
         "movers": [m.info() for m in movers], "sim_time_s": round(sim_t, 2),
+        "guard": ({"on": True, "stops": guard.n_stops, "stopped_s": round(guard_steps["stop"] * CONTROL_DT, 1),
+                   "slowed_s": round(guard_steps["slow"] * CONTROL_DT, 1)} if guard else {"on": False}),
         "course_length_m": round(course.length, 2), "course_width_m": round(course.width, 2),
         "n_boxes": len(course.boxes),
         "progress": round(float(traj[-1, 8] / course.length), 3) if len(traj) else 0.0,
