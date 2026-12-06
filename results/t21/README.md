@@ -76,7 +76,25 @@ The continued model is the first T21 model that is not worse on the real layouts
 fresh run fails on real_a/real_b (1%): learning the sharp corners seems to need the T19 starting point.
 Copied to the Pi as `policies/ppo_t21_mix_cont.onnx` (not committed here).
 
-## Round 3 (running)
+## Round 3: more seeds from the round 2 model (commit 02c87ab code, no code change)
 
-Two more runs continuing from the round 2 cont best.zip, seeds 1 and 2, validation on 100 episodes
-instead of 30 (less luck in picking best.zip), otherwise as round 2 cont (`--out runs/round3_cont_seed<k>`).
+Two runs continuing from the round 2 cont best.zip (copied to `runs/_init_round3/`), seeds 1 and 2,
+validation on 100 episodes instead of 30 so that best.zip depends less on luck, otherwise as round 2 cont:
+
+    python scripts/train_policy.py --course train+narrow+hallway --dr all --no-speed --movers 0 2 --walkers 0 2         --collision-margin 0.03 --init runs/_init_round3/best.zip --seed <1|2> --val-episodes 100         --out runs/round3_cont_seed<1|2> --vec subproc
+
+| run | wall time | val at 0 | val after step 0: mean (min-max) | best (step) | final |
+|---|---|---|---|---|---|
+| round3_cont_seed1 | 57 min | 36% | 29% (23-33%) | 36% (0) | 27% |
+| round3_cont_seed2 | 57 min | 36% | 30% (24-35%) | 36% (0) | 24% |
+
+Curves `val_round3_cont_seed*.csv`, settings `config_round3_cont_seed*.json`. Validation episodes are the
+same 100 (seeds 50000+) at every step and for both runs.
+
+**Result: neither run improved on its starting model.** Every later checkpoint scored below the round 2
+model (36%), so best.zip is that model again and there is nothing new to evaluate or export. With 100
+validation episodes one standard error is about 5 points, so the drop to about 29% is real (about 1.5 s.e.
+on each of 28 checkpoints, consistently). Continuing PPO from a good model with fresh reward normalization
+seems to cost more than it gains here; the round 2 cont model (`ppo_t21_mix_cont.onnx` on the Pi) stays
+the best T21 model. Further gains would need a change to the task (curriculum, reward, guard-aware
+training), not more steps.
