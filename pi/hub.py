@@ -23,7 +23,9 @@ HUB_NAME = "Pybricks Hub"
 PYBRICKS_CHAR = "c5f50002-8280-46da-89f4-6d8051e4aeef"
 GEAR_RATIO = 1.58          # drive motor deg per wheel deg (lego_bridge_real.py, "calibrated")
 WHEEL_DIAMETER = 0.081     # m (lego_bridge_real.py)
-_DATA = re.compile(r"DATA:(-?[0-9.]+):(-?[0-9.]+)")
+_DATA = re.compile(r"DATA:(-?[0-9.]+(?::-?[0-9.]+)*)")      # old program: 2 fields; pi/hub_program.py: 8
+_ACK = re.compile(r"ack:(\w{4}):(\d+)")
+EXTRA = ("front_dps", "yaw_rate_dps", "heading_deg", "battery_mv", "power_pct", "hub_ms")
 
 
 def steer_cmd(steer: float) -> str:
@@ -48,6 +50,8 @@ class Hub:
         self.steer_deg = 0.0           # steering motor angle from DATA, deg
         self.t_data = None             # time.monotonic() of the last DATA
         self.n_data = 0
+        self.extra = {}                # the new program's extra DATA fields (EXTRA), latest values
+        self.acks = []                 # (time.monotonic() the ack arrived, command, hub ms)
         self.write_ms = []             # how long each command write took
 
     @property
@@ -59,10 +63,17 @@ class Hub:
         text = bytes(data[1:]).decode(errors="replace")
         if "rdy" in text:
             self.ready.set()
+        now = time.monotonic()
         for m in _DATA.finditer(text):
-            self.motor_dps, self.steer_deg = float(m.group(1)), float(m.group(2))
-            self.t_data = time.monotonic()
+            vals = [float(v) for v in m.group(1).split(":")]
+            if len(vals) < 2:
+                continue
+            self.motor_dps, self.steer_deg = vals[0], vals[1]
+            self.extra = dict(zip(EXTRA, vals[2:]))
+            self.t_data = now
             self.n_data += 1
+        for m in _ACK.finditer(text):
+            self.acks.append((now, m.group(1), int(m.group(2))))
 
     async def connect(self, scan_timeout: float = 20.0):
         from bleak import BleakClient, BleakScanner

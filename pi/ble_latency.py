@@ -34,29 +34,38 @@ async def main():
         t = time.monotonic()
         await hub.client.write_gatt_char(PYBRICKS_CHAR, payload, response=response)
         tw = time.monotonic() - t
+        ack, lag = np.nan, np.nan
         while time.monotonic() - t < 1.0:
-            if hub.t_data and hub.t_data > t and abs(hub.steer_deg - target) < 8:
-                return tw, hub.t_data - t
+            if np.isnan(ack):
+                new = [x for x in hub.acks if x[0] > t]
+                if new:
+                    ack = new[0][0] - t          # write -> hub read it -> ack back (needs pi/hub_program.py)
+            if np.isnan(lag) and hub.t_data and hub.t_data > t and abs(hub.steer_deg - target) < 8:
+                lag = hub.t_data - t
+            if not np.isnan(lag) and (not np.isnan(ack) or not hub.acks):
+                break
             await asyncio.sleep(0.002)
-        return tw, np.nan
+        return tw, lag, ack
 
     modes = {"4 B, response": (lambda c: b"\x06" + c[4:].encode(), True),
              "8 B, response": (lambda c: b"\x06" + c.encode(), True),
              "8 B, no response": (lambda c: b"\x06" + c.encode(), False)}
     for name, (make, resp) in modes.items():
-        tws, lags = [], []
+        tws, lags, acks = [], [], []
         for k in range(8):
             cmd, target = ("f000l030", -33.0) if k % 2 == 0 else ("f000l000", 0.0)
             try:
-                tw, lag = await trial(make(cmd), resp, target)
+                tw, lag, ack = await trial(make(cmd), resp, target)
             except Exception as e:
                 print(f"{name}: {type(e).__name__} {e}")
                 break
-            tws.append(tw); lags.append(lag)
+            tws.append(tw); lags.append(lag); acks.append(ack)
             await asyncio.sleep(0.4)
         if tws:
             print(f"{name:18s} write {1e3 * np.mean(tws):5.0f} ms   command -> DATA shows it {1e3 * np.nanmean(lags):5.0f} ms "
-                  f"(min {1e3 * np.nanmin(lags):4.0f}, max {1e3 * np.nanmax(lags):4.0f}, missed {int(np.sum(np.isnan(lags)))})", flush=True)
+                  f"(min {1e3 * np.nanmin(lags):4.0f}, max {1e3 * np.nanmax(lags):4.0f}, missed {int(np.sum(np.isnan(lags)))})"
+                  + (f"   round trip to ack {1e3 * np.nanmean(acks):4.0f} ms (min {1e3 * np.nanmin(acks):3.0f})"
+                     if np.any(np.isfinite(acks)) else "   (no acks: old hub program)"), flush=True)
     await hub.close()
 
 

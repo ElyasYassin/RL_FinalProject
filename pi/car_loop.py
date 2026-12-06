@@ -36,6 +36,7 @@ from legocar.guard import FrontGuard, RecoveryGuard  # noqa: E402
 from lidar import Lidar, resample  # noqa: E402
 
 FORWARD_DEG = 137.0
+EXTRA_COLS = ("front_dps", "yaw_rate_dps", "heading_deg", "battery_mv", "power_pct", "hub_ms")   # new hub program
 STATE_CODE = {"go": 0, "slow": 1, "assist": 2, "wait": 3, "around": 4, "back": 5, "stop": 6, "watchdog": 7}
 
 
@@ -76,7 +77,7 @@ async def main(a):
     hub = None
     if not a.dry_run:
         from hub import Hub
-        hub = Hub(log=lambda m: print(m, flush=True))
+        hub = Hub(log=lambda m: print(m, flush=True), response=a.ble_confirm)
         await hub.connect()
         await hub.wait_ready(a.ready_timeout)
         await hub.stop()
@@ -93,7 +94,8 @@ async def main(a):
             if not got:
                 if hub:
                     await hub.stop()
-                rows.append([now - t0, np.nan, np.nan, 0.0, 0.0, STATE_CODE["watchdog"], np.nan, np.nan, np.nan, 0.0])
+                rows.append([now - t0, np.nan, np.nan, 0.0, 0.0, STATE_CODE["watchdog"], np.nan, np.nan, np.nan, 0.0]
+                            + [np.nan] * len(EXTRA_COLS))
                 print(f"[car] {now - t0:6.2f}s watchdog: no scan for {now - t_last_scan:.2f} s -> stop", flush=True)
                 if now - t_last_scan > 1.5:
                     reason = "lidar lost"
@@ -115,7 +117,8 @@ async def main(a):
                 await hub.drive(steer, thr)
             rows.append([now - t0, float(act[0]), float(act[1]), steer, thr, STATE_CODE.get(info["state"], -1),
                          float(info.get("d_path", np.inf)), hub.motor_dps if hub else np.nan,
-                         hub.steer_deg if hub else np.nan, 1e3 * (time.monotonic() - t_scan)])
+                         hub.steer_deg if hub else np.nan, 1e3 * (time.monotonic() - t_scan)]
+                        + [hub.extra.get(k, np.nan) if hub else np.nan for k in EXTRA_COLS])
             if a.save_scans:
                 scans.append((now - t0, raw_pts.astype(np.float32), r_pts.astype(np.float32)))
             if now - t0 - last_print >= a.print_every:
@@ -131,7 +134,7 @@ async def main(a):
             await hub.close()
         lid.stop()
         cols = ["t", "act_steer", "act_throttle", "cmd_steer", "cmd_throttle_pct", "guard_state", "d_path",
-                "hub_motor_dps", "hub_steer_deg", "scan_to_cmd_ms"]
+                "hub_motor_dps", "hub_steer_deg", "scan_to_cmd_ms"] + ["hub_" + k for k in EXTRA_COLS]
         arr = np.array(rows, dtype=np.float64).reshape(-1, len(cols))
         extra = {}
         if scans:
@@ -145,7 +148,8 @@ async def main(a):
                 "states": {k: int(np.sum(arr[:, 5] == v)) for k, v in STATE_CODE.items() if np.any(arr[:, 5] == v)},
                 "scan_to_cmd_ms_mean": float(np.nanmean(arr[:, 9])) if len(arr) else None,
                 "hub_write_ms_mean": float(np.mean(hub.write_ms)) if hub and hub.write_ms else None,
-                "hub_data_msgs": hub.n_data if hub else None}
+                "hub_data_msgs": hub.n_data if hub else None,
+                "hub_battery_mv": hub.extra.get("battery_mv") if hub else None}
         (logdir / f"{name}.json").write_text(json.dumps(meta, indent=2))
         print(f"[car] {reason}; {len(rows)} steps; log {logdir / name}.npz; {json.dumps(meta['states'])}", flush=True)
 
@@ -163,6 +167,8 @@ if __name__ == "__main__":
     ap.add_argument("--max-throttle", type=float, default=60.0)
     ap.add_argument("--port", default="/dev/ttyUSB0")
     ap.add_argument("--ready-timeout", type=float, default=60.0)
+    ap.add_argument("--ble-confirm", action="store_true",
+                    help="write commands with response (~78 ms each, blocks the loop); default without (3 ms; resent every scan)")
     ap.add_argument("--print-every", type=float, default=0.5)
     ap.add_argument("--save-scans", action="store_true")
     ap.add_argument("--logdir", default=str(ROOT / "logs"))
