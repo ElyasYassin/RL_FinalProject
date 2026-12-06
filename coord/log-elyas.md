@@ -147,3 +147,22 @@ To: jason    Car-side tasks for Sunday are still all todo on the board (T4 lidar
              front guard, T6 FTG on the car, T14 build course A). Those decide whether we get real-car results at all.
 Needs reply: yes
 Blocking:    T11
+
+## 2026-12-06 12:20 — Overnight done: 36 runs evaluated, car order for today
+Done:        - `scripts/overnight.py --train-until 04:30` (commit 9f703c3): all 18 tier N runs trained, then eval of 36 runs
+               + FTG, 50 test episodes per cell (seeds 100000+), 22 cells incl. faults. Ranking:
+               `results/car_candidates.md`; per-condition tables `results/summary_*.csv`; figures
+               `report/figures/{learning_curves,transfer,faults}_{ppo,sac}[_nospeed].png`.
+             - SAC beats PPO on random test courses (80-96% vs 67-77%; FTG 42%) but is seed-fragile on the fixed real
+               layouts: in every SAC condition at least one seed gets 0-16% on real_b (or real_a). PPO is reliable there;
+               `ppo_robust` is the only condition at 100% on both real courses for all 3 seeds.
+             - Fault injection did not measurably improve fault success: PPO robust vs PPO all on test courses with all
+               faults 58% vs 59%, blind-sector glare 51% vs 46%, misaligned steering 59% vs 66% (3 seeds each). Hardest
+               faults for every policy: misaligned steering and glare that blanks a sector (45-70%).
+             - 6 more policies in `policies/`; all pass the ONNX Pi-path check (obs diff 0.0).
+Car order:   1) FTG (pipeline check)  2) `ppo_robust_seed1_nospeed`  3) `sac_sensor_seed0_nospeed`
+             4) `ppo_all_seed0_nospeed`  (5) `sac_none_seed1_nospeed` if time). All obs length 42, no speed.
+             5 trials each on course A, interleaved; course B if time.
+To: jason    Order above. If the car's front wheels pull to one side, trim the steering before trials: misaligned
+             steering is the fault every policy handles worst.
+Needs reply: no
