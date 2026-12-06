@@ -8,6 +8,10 @@ Runs on the car's Raspberry Pi 4B (Ubuntu 24.04, Python 3.12, user `amma`). Lida
 | `car_loop.py` | the loop: lidar -> `legocar.deploy` observation -> ONNX policy -> `legocar.guard` -> hub, 10 Hz, watchdog, logs |
 | `lidar.py` | serial reader for the STL-19P, full revolutions, resampled to 180 x 2 deg bins like the simulators |
 | `hub.py` | BLE link to the Pybricks hub: commands and DATA telemetry (protocol from `~/Lego/*.py` on the Pi) |
+| `hub_program.py` | the Pybricks program for the hub (the team's, plus a 0.5 s stop watchdog, acks and more telemetry); upload with Pybricks Code |
+| `bench.py` | rack test over one BLE connection: telemetry, steering timing, latency (`--quick`: telemetry only) |
+| `hub_test.py`, `steer_timing.py`, `ble_latency.py` | the same tests one at a time (each new connection needs a press of the hub button) |
+| `find_forward.py` | T4: finds the raw lidar angle of an object put in front of the nose (`capture`, then `compare`) |
 | `selftest.py` | times policy + guard on synthetic scans (no hardware) |
 | `ble_check.py` | connects to the hub and listens; `--wiggle` steers only (wheels off the ground) |
 | `profile.py` | median range per 10 deg sector of a log saved with `--save-scans` |
@@ -31,7 +35,23 @@ Copy `legocar/`, `policies/` and `pi/` into one folder on the Pi (`~/legocar_rl`
   `--ignore-sector 110-140`, and the policy is blind in that wedge), or the forward angle of this build
   differs from 137 (T4: measure it with a box 30 cm in front of the nose). Not resolved yet.
 
+- Hub on a rack, wheels in the air (`hub_test.py`, team's program): `l100` -> steering motor -111 deg
+  (wheels to the left), `r100` -> +113, `l050` -> -59: `l100` is full lock and the scale is linear.
+  Rear motor: `f030` 505 deg/s, `f060` 813 deg/s, `b030` -500 deg/s (reverse works).
+- Rack bench (`bench.py`, `hub_program.py`, raw log `data/hub_bench/`):
+  - BLE round trip, command written to its ack back: 77 ms mean (min 73), so about 40 ms each way.
+    A write with response takes as long (75-78 ms); without response 3 ms, and none of 24 was lost.
+    `hub.py` writes without response by default (`car_loop.py --ble-confirm` to change).
+  - Command to the telemetry showing the steering within 8 deg of a 30 % target: 205 ms (193-289).
+  - Full lock to full lock (221 motor deg): dead time 122 ms (includes 0-60 ms of telemetry spacing),
+    then 300-360 ms to 90 % of the travel: lock to lock about 0.36 s, steer_rate about 5.6 normalized
+    units/s against 4.0 in `legocar/params.py` (a placeholder there; changing it needs agreement).
+  - Telemetry arrives about 19 times a second. The hub sends stdout in pieces of 19 bytes, so a DATA
+    line spans several BLE notifications; `hub.py` joins them into lines.
+
 ## Not measured yet
 
-- the hub's reverse (`b030`, used by `--guard recover`) and whether `l100` is full steering lock;
-- the latency from the BLE write to the motor on this Pi (the sim uses 40 ms mean, measured earlier).
+- the forward angle of the lidar on this build (T4) and what sits 6-8 cm from it at raw 110-140 deg;
+- the IMU and battery fields of `hub_program.py` (the first bench run parsed only 2 of the 6 new fields
+  before `hub.py` joined lines);
+- the wheel angle at full lock (only the motor angle is known) and speed on the floor against motor speed.

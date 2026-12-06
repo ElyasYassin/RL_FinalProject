@@ -23,7 +23,8 @@ HUB_NAME = "Pybricks Hub"
 PYBRICKS_CHAR = "c5f50002-8280-46da-89f4-6d8051e4aeef"
 GEAR_RATIO = 1.58          # drive motor deg per wheel deg (lego_bridge_real.py, "calibrated")
 WHEEL_DIAMETER = 0.081     # m (lego_bridge_real.py)
-_DATA = re.compile(r"DATA:(-?[0-9.]+(?::-?[0-9.]+)*)")      # old program: 2 fields; pi/hub_program.py: 8
+_NUM = r"(?:-?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?|-?nan|-?inf)"   # the IMU can print 1.2e-05
+_DATA = re.compile(rf"DATA:({_NUM}(?::{_NUM})*)")             # old program: 2 fields; pi/hub_program.py: 8
 _ACK = re.compile(r"ack:(\w{4}):(\d+)")
 EXTRA = ("front_dps", "yaw_rate_dps", "heading_deg", "battery_mv", "power_pct", "hub_ms")
 
@@ -53,6 +54,7 @@ class Hub:
         self.extra = {}                # the new program's extra DATA fields (EXTRA), latest values
         self.acks = []                 # (time.monotonic() the ack arrived, command, hub ms)
         self.write_ms = []             # how long each command write took
+        self._buf = ""                 # stdout text after the last newline
 
     @property
     def speed_mps(self) -> float:
@@ -60,7 +62,20 @@ class Hub:
         return self.motor_dps / GEAR_RATIO / 360.0 * math.pi * WHEEL_DIAMETER
 
     def _on_note(self, _, data: bytearray):
-        text = bytes(data[1:]).decode(errors="replace")
+        # Stdout arrives as event 0x01 + up to 19 bytes per notification (bench test 2026-12-06): a DATA
+        # line of pi/hub_program.py spans 2-3 notifications, so text is buffered and parsed by whole lines.
+        # Other events (0x00 status reports) are not text. The old program wrote "rdy" with no newline, so
+        # it ends up at the start of the next DATA line, which the checks below still find.
+        if not data or data[0] != 0x01:
+            return
+        chunk = bytes(data[1:]).decode(errors="replace")
+        if "rdy" in chunk:
+            self.ready.set()
+        self._buf += chunk
+        *lines, self._buf = self._buf.split("\n")
+        if len(self._buf) > 400:       # no newline for a long time: drop it rather than grow
+            self._buf = ""
+        text = "\n".join(lines)
         if "rdy" in text:
             self.ready.set()
         now = time.monotonic()

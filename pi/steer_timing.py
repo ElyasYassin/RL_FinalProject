@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hub import Hub  # noqa: E402
 
 
-async def main():
-    hub = Hub(log=lambda m: print(m, flush=True), response=False)
+def recorder(hub):
+    """Install before hub.connect(): records (time, steering deg) of every DATA message."""
     rec = []
     orig = hub._on_note
 
@@ -29,11 +29,10 @@ async def main():
         if hub.n_data > n0:
             rec.append((hub.t_data, hub.steer_deg))
     hub._on_note = note
-    await hub.connect()
-    try:
-        await hub.wait_ready(30)
-    except asyncio.TimeoutError:
-        print("no rdy; continuing")
+    return rec
+
+
+async def run(hub, rec):
     await hub.send("f000l100")
     await asyncio.sleep(2.0)
     marks = []
@@ -42,7 +41,7 @@ async def main():
         marks.append((time.monotonic(), cmd))
         await hub.send("f000" + cmd)
         await asyncio.sleep(2.0)
-    await hub.close()
+    await hub.send("f000l000")
     r = np.array(rec)
     dt = np.diff(r[:, 0])
     print(f"{len(r)} DATA samples, every {1e3 * np.median(dt):.0f} ms (median)")
@@ -64,6 +63,18 @@ async def main():
         print(f"mean dead time {1e3 * np.mean(dead):.0f} ms (includes up to one telemetry interval), lock to lock about "
               f"{lock_to_lock:.2f} s -> steer_rate about {2.0 / lock_to_lock:.1f} normalized units/s "
               f"(params.py placeholder 4.0); travel {np.mean(np.abs(span)):.0f} motor deg")
+
+
+async def main():
+    hub = Hub(log=lambda m: print(m, flush=True), response=False)
+    rec = recorder(hub)
+    await hub.connect()
+    try:
+        await hub.wait_ready(30)
+    except asyncio.TimeoutError:
+        print("no rdy; continuing")
+    await run(hub, rec)
+    await hub.close()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,23 @@
+[hub] scanning for 'Pybricks Hub' ...
+[hub] connected to 27:6C:9C:D2:98:93
+[bench] waiting for the program (press the hub button if it is not running) ...
+
+== 1. telemetry: 19.3 DATA/s; latest: motor 0 deg/s, steering 0 deg, extra {'front_dps': 0.0, 'yaw_rate_dps': 0.068695}
+   acks so far: 4, last ('l000', 108)
+
+== 2. steering timing
+330 DATA samples, every 60 ms (median)
+r100: -110 -> +110 deg, dead time 111 ms, travel to 90 % 300 ms
+l100: +111 -> -111 deg, dead time 146 ms, travel to 90 % 300 ms
+r100: -111 -> +110 deg, dead time 123 ms, travel to 90 % 300 ms
+l100: +110 -> -111 deg, dead time 101 ms, travel to 90 % 361 ms
+r100: -111 -> +110 deg, dead time 136 ms, travel to 90 % 301 ms
+l100: +111 -> -111 deg, dead time 117 ms, travel to 90 % 356 ms
+mean dead time 122 ms (includes up to one telemetry interval), lock to lock about 0.36 s -> steer_rate about 5.6 normalized units/s (params.py placeholder 4.0); travel 221 motor deg
+
+== 3. latency
+4 B, response      write    75 ms   command -> DATA shows it   217 ms (min  194, max  289, missed 0)   round trip to ack   82 ms (min  75)
+8 B, response      write    78 ms   command -> DATA shows it   205 ms (min  196, max  258, missed 0)   round trip to ack   78 ms (min  75)
+8 B, no response   write     3 ms   command -> DATA shows it   205 ms (min  193, max  257, missed 0)   round trip to ack   77 ms (min  73)
+
+battery at the end nan mV

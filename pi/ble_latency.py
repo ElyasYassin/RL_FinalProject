@@ -27,6 +27,11 @@ async def main():
         await hub.wait_ready(30)
     except asyncio.TimeoutError:
         print("no rdy; continuing")
+    await run(hub)
+    await hub.close()
+
+
+async def run(hub):
     await hub.stop()
     await asyncio.sleep(1.0)
 
@@ -66,7 +71,6 @@ async def main():
                   f"(min {1e3 * np.nanmin(lags):4.0f}, max {1e3 * np.nanmax(lags):4.0f}, missed {int(np.sum(np.isnan(lags)))})"
                   + (f"   round trip to ack {1e3 * np.nanmean(acks):4.0f} ms (min {1e3 * np.nanmin(acks):3.0f})"
                      if np.any(np.isfinite(acks)) else "   (no acks: old hub program)"), flush=True)
-    await hub.close()
 
 
 if __name__ == "__main__":
