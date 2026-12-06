@@ -79,8 +79,20 @@ run is slower while shaders compile.
 | `--no-render` | off | physics only, no images; about 30 s |
 | `--gui` | off | open the Isaac Sim window and drive in real time with a chase camera; no files |
 | `--plain` | off | no furnished room around the course (renders and `--gui` add it by default) |
+| `--floor` | vct | floor texture: `vct`, `checker`, `concrete`, `wood`, `carpet`, `asphalt` (visual only) |
+| `--movers`, `--mover-speed` | 0, 0.15 | carts sliding back and forth across the corridor, peak speed in m/s |
+| `--hold` | | with `--gui`: seconds to show the result, then exit (default: wait for the window to close) |
+| `--assets-dir` | | build the USD files in this folder (exports in its `exports/`) instead of `isaac/assets` and `isaac/exports` |
 | `--seconds` | 60 | time limit |
 | `--fps`, `--width`, `--height` | 15, 1280, 720 | video settings |
+
+`--course tight` is an Isaac-only preset with hairpin-like corners (arc radius 0.45–0.65 m,
+85–130°; the car's minimum turning radius is 0.6 m). `legocar/courses.py` is unchanged.
+
+Every run rebuilds the car, course and scene files. Two runs at once that share
+`isaac/assets` overwrite each other's files, and one fails with "did not match any
+articulations". `eval_isaac.py` and `variety_loop.py` pass `--assets-dir <out>/_assets`, so
+they can run at the same time as each other or as a plain run.
 
 Results go to `isaac/out/<course>_<seed>_<controller>/`:
 
@@ -122,6 +134,29 @@ isaac\run.bat isaac\eval_isaac.py --policies policies/*.onnx --courses real_a re
 `eval_isaac.py` runs FTG and every policy on each course for k = 0 … trials−1 (same start
 pose for every controller in a trial), physics only, and writes `results/isaac_eval.csv`
 and `results/isaac_summary.csv`. About 30 s per run.
+
+### Moving carts and the variety loop (stress tests)
+
+`--movers N` adds carts (a box on a wheeled dolly, 0.36 m tall, so the lidar sees it) that
+slide back and forth across the corridor on straight stretches away from the static boxes
+(`isaac/movers.py`). They are kinematic rigid bodies with colliders: the PhysX lidar sees
+them where they are (checked: a probe ray hits the cart at the expected 0.450 m while it
+moves), and touching one is a collision (`hit_mover` in `log.json`). Their motion is a
+function of time only, so the 2D reference run sees the same carts. The policies never saw
+moving obstacles in training.
+
+`isaac/variety_loop.py` runs episode after episode with new conditions each time: course
+(`train`, `narrow`, `tight`, `real_a`, `real_b`), floor texture, 0–3 carts at 0.08–0.25 m/s,
+start pose, and the controller in rotation. Episode k depends only on `--seed` and k.
+
+```
+isaac\run.bat isaac\variety_loop.py --gui --ftg --policies policies/ppo_all_seed0_nospeed.onnx policies/ppo_sensor_seed0_nospeed.onnx
+isaac\run.bat isaac\variety_loop.py --episodes 40 --ftg --policies policies/*.onnx        # headless
+```
+
+With `--gui` each episode opens a window, drives in real time, shows the result for 4 s and
+the next one starts; close the window while the car is driving to stop. Every episode is
+appended to `results/isaac_variety.csv` (or `--csv`).
 
 ### Open the scene in the Isaac Sim app
 
