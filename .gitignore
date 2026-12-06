@@ -6,3 +6,6 @@ models/
 *.zip
 .ipynb_checkpoints/
 isaac/out/
+
+# local secrets (Pi login etc.)
+.env
