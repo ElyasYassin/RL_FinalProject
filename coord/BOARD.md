@@ -6,8 +6,8 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 
 | ID | Task | Owner | Status | Branch / PR | Notes |
 |---|---|---|---|---|---|
-| T1 | Measure steering lock-to-lock time (video or steering-motor encoder) | Jason *(proposed)* | todo | | Biggest unmeasured lag. Updates `steer_rate` in `legocar/params.py` |
-| T2 | Can the Pi read wheel speed from the hub while driving? | Jason *(proposed)* | todo | | **Blocks T7.** If not, speed comes out of the observation (INTERFACES.md) |
+| T1 | Measure steering lock-to-lock time (video or steering-motor encoder) | Jason | done | `jason/T5-pi-loop`, `data/hub_bench/` | Lock to lock 0.36 s (steer_rate ~5.6/s); proposed to Elyas, params.py unchanged until agreed |
+| T2 | Can the Pi read wheel speed from the hub while driving? | Jason | done | `jason/T5-pi-loop` | Yes: rear + front motor deg/s at ~19 Hz from `pi/hub_program.py`; units in log-jason 2026-12-06 |
 | T3 | Confirm lidar side offset (photos say about 0, checklist says 85 mm) and front/rear overhang | Jason *(proposed)* | todo | | |
 | T4 | 2-min stationary lidar log facing a wall at about 1 m | Jason *(proposed)* | todo | | Dropout rate, which angle is forward, which way angles increase, self-occlusion |
 | T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason | doing | `jason/T5-pi-loop` (stacked on T18) | Must follow INTERFACES.md exactly |

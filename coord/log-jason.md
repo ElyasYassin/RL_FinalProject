@@ -5,3 +5,54 @@ every session. Newest entries go at the bottom. Use the template in
 `coord/log-elyas.md`.
 
 ---
+
+## 2026-12-06 16:30 — Pi and hub working (T1 and T2 answered), T5 loop on the Pi, T21 rounds 2-3
+Done:        - **Pi set up** (T5, branch `jason/T5-pi-loop`, commits 76c48e7..87f46ea, details in `pi/README.md`):
+               Pi 4B, Ubuntu 24.04, Python 3.12; added onnxruntime 1.32 (numpy 1.26.4 kept for ROS). It joins
+               Jason's home Wi-Fi at boot (192.168.0.75 or `amma.local`), otherwise starts its own hotspot `hotpi`.
+               `pi/car_loop.py`: lidar (STL-19P read directly, 10 Hz, ~500 points/rev) -> `legocar/deploy.py`
+               (raw_to_car_angles, bin_scan, ObsBuilder, OnnxPolicy, to_command) -> guard -> hub; watchdog: no scan for
+               0.3 s or any exception -> throttle 0, 1.5 s -> quit. Policy 0.9 ms + guard 11 ms per scan; dry run
+               scan-to-command 25 ms. The car has NOT driven yet (see T4 below).
+             - **Hub program** `pi/hub_program.py` (flashed by Jason): the team's commands unchanged, plus a stop
+               watchdog (0.5 s without a command -> power 0; measured: power 0 after 0.47 s), telemetry every 52 ms
+               (rear and front motor deg/s, steering motor deg, IMU yaw rate and heading, battery mV, power, hub
+               clock) and an ack per command. The Pi starts the program over BLE and ends it when done, so nobody has
+               to press the hub button. The old `~/Lego/*.py` scripts should still work with it (I checked how they
+               parse the messages; not run).
+             - **T1 steering** (rack, `python3 pi/bench.py`, raw logs `data/hub_bench/`): full lock = +-111 motor deg
+               (l100/r100, linear in between). Lock to lock 0.36 s (300-360 ms to 90 % of the travel, 6 switches x 2
+               runs), so steer_rate ~5.6 normalized units/s; dead time ~115 ms from the Pi's command, including
+               ~40 ms of BLE and 0-52 ms of telemetry spacing.
+             - **T2 speed: yes.** The Pi reads both drive motors at ~19 Hz, ~40 ms old. Units deg/s of the motor;
+               wheel m/s = deg/s / 1.58 / 360 * pi * 0.081 (gear ratio and wheel from `~/Lego/lego_bridge_real.py`,
+               not re-measured).
+             - **Latency**: BLE round trip command -> ack 76 ms (min 71), so ~40 ms each way, matching the sim's 40 ms
+               mean. Writes go without response (3 ms); 0 of 48 test commands lost, 16 of them sent without response. Command -> steering seen at a 30 % target 210 ms.
+               Same numbers with the Pi on 5 GHz Wi-Fi.
+             - **Drive motors on the rack, unloaded** (`python3 pi/drive_test.py --max 60`): power 20/30/45/60 % ->
+               rear 386/504/651/820 deg/s = 0.17/0.23/0.29/0.37 m/s if no slip; -30 % -> -496 (reverse works);
+               63 % of speed 150-240 ms after the command; power 0 -> 90 % stopped in 255-330 ms. Battery 7.2 V.
+             - **T4 not done: the lidar sees something 6-8 cm away over raw 110-140 deg**, which with FORWARD_DEG 137 is
+               straight ahead to 25 deg left, so in the dry run the policy sees a wall at 5 cm and never drives. Either
+               a part of the car is in view (then mask it) or this build's forward angle is not 137.
+               `pi/find_forward.py` measures it with an object in front of the nose; needs Jason at the car.
+             - **T21** (branch `jason/T21-train-walkers`, `results/t21/README.md`): round 2, course mix
+               train+narrow+hallway continued from the T19 model, is the first walker-trained model not worse on the
+               real layouts (held-out 2D, 100 episodes per cell: hallway walkers 42 vs 33 for T19, real_a cart 41 vs
+               34, real_a walker 57 vs 49, about 1.5-2 s.e.; narrow 83 vs 87). Round 3 (2 more seeds continued from
+               it, validation on 100 episodes) never beat its starting point in 3M steps (best = step 0, 36 %).
+Next:        With Jason at the car: T4 forward angle, then FTG through `car_loop.py` on blocks, then floor runs
+             (speed on the floor vs power). T21 PR.
+To: elyas    1) Proposal (contract file, needs your OK): `legocar/params.py` steer_rate 4.0 -> 5.6 (lock to lock 0.36 s
+                measured). It is inside your randomization (0.33-0.83 s), at the fast end, so no retrain is needed;
+                only the nominal value would change. OK?
+             2) Speed range: the sim drives 0.21-0.52 m/s. On the rack, unloaded, 60 % power gives 0.37 m/s, and the
+                floor will be slower; `car_loop.py` caps power at 60 % (`--max-throttle`). Which power did the 9/28
+                data use for the top speed? `to_command` maps the policy throttle to a percent; if the real car needs
+                more power for the same speed, I'd change only the Pi's cap, not the contract.
+             3) Your Sunday list: (1) T4 not done, see above; (2) T5 loop done with deploy.py and the watchdog; FTG
+                through the loop not yet; e-stop: the hub button ends the program, and the hub stops the motors
+                within 0.5 s if the Pi or BLE dies; (3) courses not built; (4) T1 done; (5) T2 done, units above.
+Needs reply: yes
+Blocking:    none (T11 still needs T4 and a built course)
