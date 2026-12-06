@@ -82,7 +82,7 @@ run is slower while shaders compile.
 | `--floor` | vct | floor texture: `vct`, `checker`, `concrete`, `wood`, `carpet`, `asphalt` (visual only) |
 | `--movers`, `--mover-speed` | 0, 0.15 | carts sliding back and forth across the corridor, peak speed in m/s |
 | `--hold` | | with `--gui`: seconds to show the result, then exit (default: wait for the window to close) |
-| `--guard` | off | front guard after the controller (`legocar/guard.py`): slow to 30 % / stop when the path ahead is blocked |
+| `--guard` | off | front guard after the controller (`legocar/guard.py`): `stop` slows/stops when the path ahead is blocked; `recover` also waits, goes round or backs up |
 | `--assets-dir` | | build the USD files in this folder (exports in its `exports/`) instead of `isaac/assets` and `isaac/exports` |
 | `--seconds` | 60 | time limit |
 | `--fps`, `--width`, `--height` | 15, 1280, 720 | video settings |
@@ -159,21 +159,38 @@ With `--gui` each episode opens a window, drives in real time, shows the result 
 the next one starts; close the window while the car is driving to stop. Every episode is
 appended to `results/isaac_variety.csv` (or `--csv`).
 
-### Front guard (`--guard`)
+### Front guard (`--guard stop` / `--guard recover`)
 
 The policy's throttle is 30–60 % (DECISIONS #4), so it can slow to 0.21 m/s but never stop.
-`--guard` adds `legocar/guard.py` after the controller, the same code the Pi loop will run. It
-looks at the lidar points in the strip the car is about to drive through: the car's width plus
-2 cm on each side, starting at the front bumper and bent along the commanded steering arc.
+The guard (`legocar/guard.py`, the same code the Pi loop will run) sits after the controller
+and looks at the lidar points in the strip the car is about to drive through: the car's width
+plus 2 cm on each side, starting at the front bumper and bent along the commanded steering arc.
 
-- Nearest point closer than 0.45 m: throttle capped at 30 %.
-- Closer than 0.15 m: throttle 0, and the car stops.
-- After a stop: it goes again once the nearest point is farther than 0.25 m.
+- `stop` (FrontGuard; a bare `--guard` means this): nearest point closer than 0.45 m caps the
+  throttle at 30 %. Closer than 0.15 m sets throttle 0, and the car stops. It goes again above 0.25 m.
+- `recover` (RecoveryGuard): the same, then it chooses what to do once stopped:
+  - go, as soon as the policy's own arc has 0.40 m free;
+  - wait, while the scan in front keeps changing (something moving), for up to 5 s;
+  - go round: drive the freest steering arc at 30 % for up to 1.5 s, then hand back to the policy;
+  - back up at −30 % for up to 1.2 s, with the nose swinging towards the more open side, then
+    decide again. After 3 back-ups in a row it waits (`stuck`).
 
-Steering always passes through, and the policy's observation is unchanged. `log.json` gets
-`guard` (stops, seconds stopped and slowed), and with carts `mover_contact` records whether the
-car drove into the cart (`front`) or the cart slid into its side (`side`). `eval_isaac.py
---guard` and `variety_loop.py --guard` pass it on.
+The policy's observation and action history are unchanged. With `recover` the car model can
+reverse (`ReversibleCarModel`: the forward model mirrored; **reverse isn't measured on the
+real car yet**). `log.json` gets `guard` (stops, seconds per state, back-ups and go-rounds),
+and with carts `mover_contact` says who moved into whom (`car_into_cart` or `cart_into_car`).
+`eval_isaac.py --guard MODE` and `variety_loop.py --guard MODE` pass it on.
+
+`scripts/eval_guard_2d.py` runs the same eval in the 2D simulator for all three modes in about
+a minute. On real_a/real_b, 7 controllers × 5 trials (success / wall / car into cart / cart into car / stuck):
+
+| | no guard | stop | recover |
+|---|---|---|---|
+| no carts | 58 / 12 / – / – / 0 | 47 / 0 / – / – / 23 | 70 / 0 / – / – / 0 |
+| 1 cart at 0.15 m/s | 24 / 5 / 29 / 12 / 0 | 25 / 1 / 4 / 22 / 18 | 37 / 1 / 5 / 25 / 2 |
+
+`stop` on its own gets stuck in front of walls in tight turns. Neither mode can prevent a cart
+moving into the car's side.
 
 ### Open the scene in the Isaac Sim app
 
