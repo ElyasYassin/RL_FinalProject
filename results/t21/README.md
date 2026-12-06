@@ -48,10 +48,35 @@ Isaac, hallway with 1-2 walkers at random speed, guard on (`isaac/variety_loop.p
 --walkers 2 --no-crossing --guard recover`, live window, only replays): T19 model 15/26 success; the
 T21 continued model (best checkpoint, 0.3M steps) 27/51. Same within noise.
 
-## Round 2 (running)
+## Round 2: course mix (commit 02c87ab)
 
 Opt-in course mix: `LegoCarEnv(course="train+narrow+hallway")` draws one preset per episode (a single
 preset is unchanged: same observations and rewards over 4 dr modes x 5 episodes, hash-checked against
-a0bf161). Two runs at commit 02c87ab, `--course train+narrow+hallway --dr all --no-speed --movers 0 2
---walkers 0 2 --collision-margin 0.03 --vec subproc`, one with `--init <T19 best.zip>` and one fresh.
-real_a/real_b stay out of training.
+a0bf161). real_a/real_b stay out of training.
+
+| run | command | wall time | val at 0 | best val (step) | final |
+|---|---|---|---|---|---|
+| ..._walkers_train-narrow-hallway_cont | `python scripts/train_policy.py --course train+narrow+hallway --dr all --no-speed --movers 0 2 --walkers 0 2 --collision-margin 0.03 --init <T19 best.zip> --vec subproc` | 46 min | 30% | 43% (2.2M) | 30% |
+| ..._walkers_train-narrow-hallway (fresh) | same without `--init` | 46 min | - | 33% (2.4M) | 30% |
+
+Held-out test (`t21_mix_2d_eval.csv`), same command and seeds as round 1 with cells train:0-0:0 narrow:0-0:0
+train:1-2:0.03 train:0-0:0.03:1-2 hallway:0-0:0.03:2-2 real_a:1-1:0.03 real_b:1-1:0.03 real_a:0-0:0.03:1-1,
+100 episodes each, no guard:
+
+| policy | train | narrow | train carts | train walkers | hallway walkers | real_a cart | real_b cart | real_a walker |
+|---|---|---|---|---|---|---|---|---|
+| tier A ppo_all_seed0_nospeed | 78 | 73 | 30 | 37 | 35 | 37 | 5 | 43 |
+| T19 ppo_all ..._carts_margin3cm | 77 | 87 | 33 | 39 | 33 | 34 | 11 | 49 |
+| round 2 fresh | 77 | 79 | 31 | 34 | 44 | 1 | 1 | 10 |
+| **round 2 cont** (from T19) | 79 | 83 | 35 | 35 | 42 | 41 | 9 | 57 |
+
+The continued model is the first T21 model that is not worse on the real layouts: against T19 it gains
+9 points on the hallway with walkers, 7 on real_a with a cart and 8 on real_a with a walker (each about
+1.5-2 standard errors), and loses 4 on narrow and on train with walkers. Promising, not conclusive. The
+fresh run fails on real_a/real_b (1%): learning the sharp corners seems to need the T19 starting point.
+Copied to the Pi as `policies/ppo_t21_mix_cont.onnx` (not committed here).
+
+## Round 3 (running)
+
+Two more runs continuing from the round 2 cont best.zip, seeds 1 and 2, validation on 100 episodes
+instead of 30 (less luck in picking best.zip), otherwise as round 2 cont (`--out runs/round3_cont_seed<k>`).
