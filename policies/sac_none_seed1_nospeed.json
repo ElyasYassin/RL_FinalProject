@@ -1,0 +1,200 @@
+{
+  "name": "sac_none_seed1_nospeed",
+  "algo": "sac",
+  "dr_mode": "none",
+  "seed": 1,
+  "include_speed": false,
+  "checkpoint": "best",
+  "training_steps": 775000,
+  "train_commit": "4efc557",
+  "export_commit": "9543060",
+  "obs_layout": "36 binned ranges / 3.0, last 3 actions [steer, throttle] oldest first",
+  "action": "[steer, throttle] in [-1, 1]; steer +1 = full left; throttle_pct = 30 + (a+1)/2*30",
+  "control_rate_hz": 10,
+  "eval": {
+    "train:nominal": {
+      "episodes": 50,
+      "success_rate": 0.94,
+      "collision_rate": 0.06,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9488260715184215,
+      "mean_speed": 0.48308542407331667
+    },
+    "empty:nominal": {
+      "episodes": 50,
+      "success_rate": 0.96,
+      "collision_rate": 0.04,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9679092230946276,
+      "mean_speed": 0.49306064953232676
+    },
+    "narrow:nominal": {
+      "episodes": 50,
+      "success_rate": 0.78,
+      "collision_rate": 0.22,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8997998918082382,
+      "mean_speed": 0.4453777441707718
+    },
+    "train:latency_100ms": {
+      "episodes": 50,
+      "success_rate": 0.96,
+      "collision_rate": 0.04,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9694481530342327,
+      "mean_speed": 0.4824995076201861
+    },
+    "train:latency_150ms": {
+      "episodes": 50,
+      "success_rate": 0.88,
+      "collision_rate": 0.12,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9270547349323208,
+      "mean_speed": 0.47867021911025165
+    },
+    "train:weak_motor": {
+      "episodes": 50,
+      "success_rate": 0.98,
+      "collision_rate": 0.02,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9761408858408541,
+      "mean_speed": 0.3860260925921954
+    },
+    "train:slow_steer": {
+      "episodes": 50,
+      "success_rate": 0.96,
+      "collision_rate": 0.04,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9564682299519858,
+      "mean_speed": 0.4819223535815893
+    },
+    "train:lidar_noisy": {
+      "episodes": 50,
+      "success_rate": 0.86,
+      "collision_rate": 0.14,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.923230731216089,
+      "mean_speed": 0.48019542170571605
+    },
+    "train:combined": {
+      "episodes": 50,
+      "success_rate": 0.96,
+      "collision_rate": 0.04,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9741634861289148,
+      "mean_speed": 0.407980414230919
+    },
+    "real_a:nominal": {
+      "episodes": 50,
+      "success_rate": 1.0,
+      "collision_rate": 0.0,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9735146669888037,
+      "mean_speed": 0.44564281500723596
+    },
+    "real_b:nominal": {
+      "episodes": 50,
+      "success_rate": 1.0,
+      "collision_rate": 0.0,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9630023776690719,
+      "mean_speed": 0.4476463320405738
+    },
+    "real_a:combined": {
+      "episodes": 50,
+      "success_rate": 1.0,
+      "collision_rate": 0.0,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.972696037091387,
+      "mean_speed": 0.3743026706245757
+    },
+    "real_b:combined": {
+      "episodes": 50,
+      "success_rate": 1.0,
+      "collision_rate": 0.0,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9621481669063013,
+      "mean_speed": 0.3691200689218872
+    },
+    "train:misaligned": {
+      "episodes": 50,
+      "success_rate": 0.62,
+      "collision_rate": 0.38,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.7464786278125243,
+      "mean_speed": 0.469417948572217
+    },
+    "train:understeer": {
+      "episodes": 50,
+      "success_rate": 0.94,
+      "collision_rate": 0.06,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9560995605678216,
+      "mean_speed": 0.48180724350369986
+    },
+    "train:stuck_wheel": {
+      "episodes": 50,
+      "success_rate": 0.92,
+      "collision_rate": 0.08,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9366500004351097,
+      "mean_speed": 0.45577073484989733
+    },
+    "train:glare": {
+      "episodes": 50,
+      "success_rate": 0.74,
+      "collision_rate": 0.26,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8276747629366112,
+      "mean_speed": 0.48063378675422497
+    },
+    "train:glare_phantom": {
+      "episodes": 50,
+      "success_rate": 0.84,
+      "collision_rate": 0.16,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8905351230090313,
+      "mean_speed": 0.47760625635720005
+    },
+    "train:missed_scans": {
+      "episodes": 50,
+      "success_rate": 0.98,
+      "collision_rate": 0.02,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.980368199147303,
+      "mean_speed": 0.48390209878935514
+    },
+    "train:faults_all": {
+      "episodes": 50,
+      "success_rate": 0.76,
+      "collision_rate": 0.24,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8465048492888981,
+      "mean_speed": 0.3924156712828923
+    },
+    "real_a:faults_all": {
+      "episodes": 50,
+      "success_rate": 0.74,
+      "collision_rate": 0.26,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8281133126679091,
+      "mean_speed": 0.37223106608909473
+    },
+    "real_b:faults_all": {
+      "episodes": 50,
+      "success_rate": 0.94,
+      "collision_rate": 0.06,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9177664763832558,
+      "mean_speed": 0.3585803241058673
+    }
+  },
+  "eval_command": "python scripts/eval_policy.py runs\\ppo_all_seed0 runs\\ppo_all_seed0_nospeed runs\\ppo_all_seed1_nospeed runs\\ppo_all_seed2_nospeed runs\\ppo_dynamics_seed0 runs\\ppo_dynamics_seed0_nospeed runs\\ppo_dynamics_seed1_nospeed runs\\ppo_dynamics_seed2_nospeed runs\\ppo_none_seed0 runs\\ppo_none_seed0_nospeed runs\\ppo_none_seed1 runs\\ppo_none_seed1_nospeed runs\\ppo_none_seed2_nospeed runs\\ppo_robust_seed0_nospeed runs\\ppo_robust_seed1_nospeed runs\\ppo_robust_seed2_nospeed runs\\ppo_sensor_seed0 runs\\ppo_sensor_seed0_nospeed runs\\ppo_sensor_seed1 runs\\ppo_sensor_seed1_nospeed runs\\ppo_sensor_seed2_nospeed runs\\sac_all_seed0_nospeed runs\\sac_all_seed1_nospeed runs\\sac_all_seed2_nospeed runs\\sac_dynamics_seed0_nospeed runs\\sac_dynamics_seed1_nospeed runs\\sac_dynamics_seed2_nospeed runs\\sac_none_seed0_nospeed runs\\sac_none_seed1_nospeed runs\\sac_none_seed2_nospeed runs\\sac_robust_seed0_nospeed runs\\sac_robust_seed1_nospeed runs\\sac_robust_seed2_nospeed runs\\sac_sensor_seed0_nospeed runs\\sac_sensor_seed1_nospeed runs\\sac_sensor_seed2_nospeed --ftg --episodes 50 --workers 10",
+  "format": "onnx",
+  "input": "obs",
+  "output": "action",
+  "obs_len": 42,
+  "action_len": 2,
+  "onnx_check_max_abs_err": 3.5762786865234375e-07,
+  "size_bytes": 310576
+}
