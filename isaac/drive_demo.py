@@ -58,9 +58,10 @@ ap.add_argument("--gui-wait", type=float, default=10.0, help="seconds parked bef
 ap.add_argument("--movers", type=int, default=0,
                 help="carts that slide back and forth across the corridor (isaac/movers.py); never seen in training")
 ap.add_argument("--mover-speed", type=float, default=0.15, help="peak cart speed, m/s (the car drives 0.21-0.52)")
-ap.add_argument("--guard", action="store_true",
-                help="front guard after the controller (legocar/guard.py): slow to 30 %% when something is in the "
-                     "path within 0.45 m of the bumper, stop within 0.15 m, go again above 0.25 m")
+ap.add_argument("--guard", nargs="?", const="stop", default=None, choices=("stop", "recover"),
+                help="front guard after the controller (legocar/guard.py). stop (the default with a bare --guard): "
+                     "slow to 30 %% when something is in the path within 0.45 m of the bumper, stop within 0.15 m. "
+                     "recover: then wait for moving things, drive round on a free arc, or back up")
 ap.add_argument("--plain", action="store_true",
                 help="no furnished room around the course when rendering (the room is visual only either way)")
 ap.add_argument("--width", type=int, default=1280)
@@ -97,7 +98,7 @@ from legocar.courses import REAL_COURSES, CourseConfig, generate_course  # noqa:
 from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees  # noqa: E402
 from legocar.dynamics import CarModel  # noqa: E402
 from legocar.ftg import follow_the_gap  # noqa: E402
-from legocar.guard import FrontGuard  # noqa: E402
+from legocar.guard import FrontGuard, RecoveryGuard, ReversibleCarModel  # noqa: E402
 from legocar.geometry import cull_segments, rect_corners, rect_hits_segments  # noqa: E402
 from legocar.obs import beam_centers, bin_scan  # noqa: E402
 from legocar.params import NOMINAL  # noqa: E402
@@ -151,6 +152,16 @@ def start_pose(course, rng=None):
     return float(xy[0]), float(xy[1]), float(th0)
 
 
+def make_guard(p):
+    return {"stop": FrontGuard, "recover": RecoveryGuard}[args.guard](p) if args.guard else None
+
+
+def car_model_class():
+    """recover can back up, so it needs the car model that drives backwards (a placeholder: reverse
+    isn't measured on the real car). Forwards it is identical to CarModel."""
+    return ReversibleCarModel if args.guard == "recover" else CarModel
+
+
 def make_controller(course):
     """ctrl(x, y, th, raw_ranges, speed) -> action [steer, throttle] in [-1, 1]. Fresh state per call."""
     if args.controller == "pursuit":
@@ -178,14 +189,17 @@ def hits_mover(movers, t, x, y, th):
     return bool(len(segs)) and rect_hits_segments(rect_corners(x, y, th, NOMINAL.length, NOMINAL.width), segs)
 
 
-def mover_contact(movers, t, x, y, th):
-    """Where the nearest cart is when they touch: "front" if its centre is ahead of the bumper (the car
-    drove into it), else "side" (it slid into the car's side). Returns (kind, [x, y] in the car frame)."""
+def mover_contact(movers, t, x, y, th, prev):
+    """Who moved into whom when car and cart touch: "cart_into_car" if the car where it was one control
+    step earlier (prev = x, y, th) already overlaps the cart, else "car_into_cart". Returns (kind, the
+    nearest cart's centre [x, y] in the car frame)."""
+    segs = movers_mod.all_segments(movers, t)
+    kind = "cart_into_car" if rect_hits_segments(rect_corners(*prev, NOMINAL.length, NOMINAL.width), segs) else "car_into_cart"
     c, s = np.cos(th), np.sin(th)
     rel = np.array([m.center(t) for m in movers]) - np.array([x, y])
     fx, fy = rel[:, 0] * c + rel[:, 1] * s, -rel[:, 0] * s + rel[:, 1] * c
     k = int(np.argmin(np.hypot(fx, fy)))
-    return ("front" if fx[k] > NOMINAL.length / 2 else "side"), [round(float(fx[k]), 3), round(float(fy[k]), 3)]
+    return kind, [round(float(fx[k]), 3), round(float(fy[k]), 3)]
 
 
 # ------------------------------------------------------------------ assets
@@ -252,10 +266,10 @@ def verify_export(path):
 def run_2d(course, start, seconds, movers=()):
     """Same controller and actuator model, kinematic 2D car (the training simulator), same moving carts."""
     p = NOMINAL.with_(latency_jitter=0.0)
-    car = CarModel(p, np.random.default_rng(0))
+    car = car_model_class()(p, np.random.default_rng(0))
     car.reset(*start)
     ctrl = make_controller(course)
-    guard = FrontGuard(p) if args.guard else None
+    guard = make_guard(p)
     traj = []
     from legocar.geometry import raycast
     for k in range(int(seconds / CONTROL_DT)):
@@ -266,10 +280,10 @@ def run_2d(course, start, seconds, movers=()):
         segs = np.concatenate([course.segments, movers_mod.all_segments(movers, t)]) if movers else course.segments
         r = raycast(o, th + RAW_OFFSETS, segs, p.lidar_max_range)
         a = ctrl(x, y, th, r, car.v)
-        thr = throttle_pct(a[1])
+        st, thr = float(a[0]), throttle_pct(a[1])
         if guard:
-            thr, _ = guard(a[0], thr, RAW_OFFSETS, r)
-        car.send(a[0], thr)
+            st, thr, _ = guard(st, thr, RAW_OFFSETS, r, t)
+        car.send(st, thr)
         for _ in range(10):
             car.step(0.01)
         x, y, th = car.pose
@@ -333,11 +347,11 @@ def main():
     print("[demo] dofs", dof, flush=True)
 
     p = NOMINAL
-    model = CarModel(p, np.random.default_rng(args.seed if args.trial < 0 else 30_000 + args.trial))
+    model = car_model_class()(p, np.random.default_rng(args.seed if args.trial < 0 else 30_000 + args.trial))
     model.reset(*start)
     ctrl = make_controller(course)
-    guard = FrontGuard(p) if args.guard else None
-    guard_steps = {"go": 0, "slow": 0, "stop": 0}
+    guard = make_guard(p)
+    guard_steps = {}
     sqi = get_physx_scene_query_interface()
     L, T, R = lego_car.WHEELBASE, lego_car.TRACK, lego_car.WHEEL_R
     wheel_y = np.array([T / 2, -T / 2, T / 2, -T / 2])
@@ -378,17 +392,19 @@ def main():
             v_fwd = float(vel[0] * np.cos(th) + vel[1] * np.sin(th))   # what a wheel encoder would report
             a = ctrl(x, y, th, raw, v_fwd)
             state["action"] = a
-            thr = throttle_pct(a[1])
+            st, thr = float(a[0]), throttle_pct(a[1])
             if guard:
-                was_stopped = guard.stopped
-                thr, ginfo = guard(a[0], thr, RAW_OFFSETS, raw)
-                guard_steps[ginfo["state"]] += 1
-                if guard.stopped != was_stopped:
+                st, thr, ginfo = guard(st, thr, RAW_OFFSETS, raw, state["t"])
+                gs = ginfo["state"] + (f" ({ginfo['reason']})" if ginfo.get("reason") else "")
+                guard_steps[ginfo["state"]] = guard_steps.get(ginfo["state"], 0) + 1
+                quiet = {"go", "slow"}
+                if gs != state.get("guard_state") and not (gs in quiet and state.get("guard_state", "go") in quiet):
                     j = ginfo["index"]
-                    print(f"[demo] guard {'stop' if guard.stopped else 'go'} at t={state['t']:.1f}s, path free "
+                    print(f"[demo] guard {gs} at t={state['t']:.1f}s: steer {st:+.2f}, throttle {thr:+.0f} %, path free "
                           f"{ginfo['d_path']:.2f} m" + (f" (beam {np.rad2deg(RAW_OFFSETS[j]):+.0f} deg, {raw[j]:.3f} m)"
                                                          if j is not None else ""), flush=True)
-            model.send(a[0], thr)
+                state["guard_state"] = gs
+            model.send(st, thr)
             state["idx"], s_now, lat = course.project(np.array([x, y]), hint=state["idx"])
             state["traj"].append((state["t"], x, y, th, float(np.hypot(vel[0], vel[1])), model.v, float(a[0]), float(a[1]), s_now, float(pos[2])))
             if collided(course, x, y, th):
@@ -396,7 +412,8 @@ def main():
             elif hits_mover(movers, state["t"], x, y, th):
                 state["done"] = "collision"
                 state["hit_mover"] = True
-                state["mover_contact"] = mover_contact(movers, state["t"], x, y, th)
+                prev = state["traj"][-2][1:4] if len(state["traj"]) > 1 else (x, y, th)
+                state["mover_contact"] = mover_contact(movers, state["t"], x, y, th, prev)
             elif s_now >= course.length - 0.2:
                 state["done"] = "success"
             elif state["t"] > args.seconds:
@@ -556,8 +573,9 @@ def main():
         "result": state["done"], "hit_mover": bool(state.get("hit_mover", False)),
         "mover_contact": state.get("mover_contact"),
         "movers": [m.info() for m in movers], "sim_time_s": round(sim_t, 2),
-        "guard": ({"on": True, "stops": guard.n_stops, "stopped_s": round(guard_steps["stop"] * CONTROL_DT, 1),
-                   "slowed_s": round(guard_steps["slow"] * CONTROL_DT, 1)} if guard else {"on": False}),
+        "guard": ({"mode": args.guard, "stops": guard.n_stops,
+                   "seconds": {k: round(v * CONTROL_DT, 1) for k, v in guard_steps.items()},
+                   **({"entered": dict(guard.counts)} if args.guard == "recover" else {})} if guard else {"mode": None}),
         "course_length_m": round(course.length, 2), "course_width_m": round(course.width, 2),
         "n_boxes": len(course.boxes),
         "progress": round(float(traj[-1, 8] / course.length), 3) if len(traj) else 0.0,

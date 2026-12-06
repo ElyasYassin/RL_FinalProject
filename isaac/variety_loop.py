@@ -57,7 +57,8 @@ def main():
     ap.add_argument("--start", type=int, default=0, help="first episode index (to resume a stopped loop)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--gui", action="store_true", help="watch live: one window per episode")
-    ap.add_argument("--guard", action="store_true", help="front guard after every controller (drive_demo.py --guard)")
+    ap.add_argument("--guard", nargs="?", const="stop", default=None, choices=("stop", "recover"),
+                    help="front guard after every controller (drive_demo.py --guard)")
     ap.add_argument("--hold", type=float, default=4.0, help="with --gui: seconds the result stays up")
     ap.add_argument("--courses", nargs="+", default=list(COURSES))
     ap.add_argument("--floors", nargs="+", default=list(FLOORS))
@@ -93,7 +94,7 @@ def main():
                    "--assets-dir", str(Path(a.out) / "_assets")]     # own USD files: safe beside an eval run
             cmd += ["--controller", "policy", "--policy", pol] if pol else ["--controller", "ftg"]
             cmd += ["--gui", "--hold", str(a.hold), "--gui-wait", "3"] if a.gui else ["--no-render"]
-            cmd += ["--guard"] if a.guard else []
+            cmd += ["--guard", a.guard] if a.guard else []
             print(f"[loop] episode {k}: {name} | course {cfg['course']} (seed {cfg['course_seed']}) | floor {cfg['floor']}"
                   f" | {cfg['movers']} moving cart(s) at {cfg['mover_speed']} m/s", flush=True)
             t0 = time.time()
@@ -111,7 +112,7 @@ def main():
                        "result": lg["result"], "hit_mover": lg.get("hit_mover", False), "progress": lg["progress"],
                        "sim_time_s": lg["sim_time_s"], "mean_speed_mps": lg["mean_speed_mps"],
                        "dev_mean_m": lg["isaac_vs_2d_path_deviation_m"]["mean"],
-                       "guard_stops": lg.get("guard", {}).get("stops")}
+                       "guard_stops": (lg.get("guard") or {}).get("stops")}
             w.writerow(row)
             fcsv.flush()
             c = counts.setdefault(name, [0, 0])
