@@ -1,12 +1,14 @@
 """Front guard: a safety layer between the policy and the motor.
 
 The policy's throttle is 30-60 % (coord/DECISIONS.md #4), so it can slow to 0.21 m/s but never
-stop, and it never saw a moving obstacle in training. The guard looks at the lidar points in
-the strip the car is about to drive through (the car's width plus a margin on each side, bent
-along the commanded steering arc, starting at the front bumper) and measures how far ahead of
-the bumper the nearest one is, along that path. Points beside the car don't count: passing a box
-or a wall closely is the controller's business, and counting them stopped the car next to them
-for good in the first Isaac test.
+stop, and it never saw a moving obstacle in training. The guard moves the car's whole outline
+(its rectangle plus a margin on each side) along the commanded steering arc in 1 cm steps and
+measures how far the car can drive before any part of it reaches a lidar point. So it sees
+what's ahead of the bumper, and also a box beside the car that the inner rear wheel would clip
+when cutting a corner, or that the rear end would sweep into. Points already inside the side
+margin are checked against the car without the margin: driving past a wall or a box closely
+is fine as long as the car won't touch it (counting them stopped the car next to them for good
+in the first Isaac test). Points inside the car itself (self-returns) are ignored.
 
 FrontGuard (slow and stop):
 - nearer than slow_m:  throttle capped at the minimum (30 %, 0.21 m/s);
@@ -20,8 +22,8 @@ RecoveryGuard (FrontGuard, then chooses what to do once stopped):
 - around:  if it doesn't but another arc does, drive that arc at 30 % for up to around_s, then
            hand back to the policy;
 - back up: if no arc is free and nothing is behind, reverse at 30 % for up to backup_s with the
-           nose swinging towards the more open side, then decide again (at most max_backups times
-           in a row; after that it waits, state "stuck").
+           nose swinging towards where the policy is turning (or the more open side if it isn't), then
+           decide again (at most max_backups times in a row; after that it waits, state "stuck").
 The car's turning centre is on the rear-axle line (legocar/dynamics.py), and the paths here use it.
 
 The policy, its observation and its action history are untouched: like the 300 ms watchdog, the
@@ -58,6 +60,11 @@ THROTTLE_MIN = 30.0   # % (coord/INTERFACES.md: the policy's lowest throttle)
 @dataclass(frozen=True)
 class GuardConfig:
     margin_m: float = 0.02    # added to the car's half-width on each side
+    wheels: tuple[float, float] | None = None   # (half length, half width) of a band around the wheels that
+                                                # sticks out past the body: None on the real car (the 0.19 m
+                                                # width includes the tyres); Isaac (0.161, 0.126): its wheel
+                                                # colliders are spheres reaching past the tyres
+    step_m: float = 0.01      # the outline is moved along the arc in steps of this length
     slow_m: float = 0.45      # free path below this (from the bumper): throttle capped at THROTTLE_MIN
     stop_m: float = 0.15      # below this: throttle 0
     resume_m: float = 0.25    # after a stop, go again above this
@@ -83,8 +90,11 @@ class GuardConfig:
 class FrontGuard:
     def __init__(self, params: CarParams = NOMINAL, cfg: GuardConfig = GuardConfig()):
         self.p, self.cfg = params, cfg
-        self.half_w = params.width / 2 + cfg.margin_m
-        self.front = params.length / 2          # each bumper, from the reference point (the body is centred on it)
+        self.hw = params.width / 2
+        self.half_w = self.hw + cfg.margin_m
+        self.wl, self.ww = cfg.wheels if cfg.wheels else (0.0, 0.0)   # wheel band, centred on the reference point
+        self.front = params.length / 2          # each bumper, from the body centre
+        self.bx = params.body_x_offset          # body centre, ahead of the reference point
         self.half_wb = params.wheelbase / 2     # the car turns about a point on the rear-axle line
         self.reset()
 
@@ -94,40 +104,61 @@ class FrontGuard:
 
     # ------------------------------------------------------------------ geometry
     def nearest(self, angles, ranges, steer: float, backward: bool = False) -> tuple[float, int | None]:
-        """(distance from the bumper to the nearest lidar point in the car's path, that point's index
-        into angles/ranges); (inf, None) if the path is free.
+        """(how far the car can drive along the arc before any part of it reaches a lidar point, that
+        point's index into angles/ranges); (inf, None) if nothing within look_m.
 
         angles: radians CCW from the car's forward (raw_to_car_angles); ranges: meters, 0 or NaN =
-        no return. steer in [-1, 1], +1 = full left: the path follows that arc, forwards from the
-        front bumper or, with backward=True, backwards from the rear bumper."""
+        no return. steer in [-1, 1], +1 = full left. backward=True: driving backwards on that arc.
+        Kinematics as in legocar/dynamics.py: the rear axle follows the arc, the heading turns by
+        curvature x distance, the body is the length x (2 hw) rectangle around the body centre."""
         r = np.asarray(ranges, dtype=np.float64)
         a = np.asarray(angles, dtype=np.float64)
         ok = np.isfinite(r) & (r > 0.0)
-        idx = np.flatnonzero(ok)
         px = self.p.lidar_x + r[ok] * np.cos(a[ok])     # car frame: x forward, y left, origin = reference point
         py = r[ok] * np.sin(a[ok])
-        k = float(np.clip(steer, -1, 1)) * self.p.max_curvature * self.p.steer_gain
-        if abs(k) < 1e-3:
-            along = -px if backward else px
-            inside = np.abs(py) < self.half_w
-        else:
-            R = 1.0 / abs(k)
-            y = py if k > 0 else -py                     # mirror right turns onto left turns
-            cx, cy = -self.half_wb, R                    # turning centre
-            ro = np.hypot(self.half_wb, R)               # radius of the reference point's path
-            a0 = np.arctan2(-cy, -cx)                    # the reference point's angle about the centre
-            ap = np.arctan2(y - cy, px - cx)
-            phi = np.mod(a0 - ap, 2 * np.pi) if backward else np.mod(ap - a0, 2 * np.pi)
-            along = ro * phi
-            inside = (np.abs(np.hypot(px - cx, y - cy) - ro) < self.half_w) & (phi < np.pi)
-        inside &= (along >= self.front) & (along < self.front + self.cfg.look_m)
-        if not inside.any():
+        idx = np.flatnonzero(ok)
+        m = self.cfg.margin_m
+        in_body = self._inside(px - self.bx, px, py, 0.0)
+        in_margin = self._inside(px - self.bx, px, py, m) & ~in_body
+        reach = self.front + abs(self.bx) + self.cfg.look_m + max(self.half_w, self.ww + m)
+        keep = ~in_body & (px * px + py * py < reach * reach)
+        if not keep.any():
             return float("inf"), None
-        j = int(np.argmin(np.where(inside, along, np.inf)))
-        return float(along[j] - self.front), int(idx[j])
+        px, py, idx = px[keep], py[keep], idx[keep]
+        mm = np.where(in_margin[keep], 0.0, m)[None, :]     # side margin per point
+
+        k = float(np.clip(steer, -1, 1)) * self.p.max_curvature * self.p.steer_gain
+        n = int(np.ceil(self.cfg.look_m / self.cfg.step_m))
+        s = (np.arange(1, n + 1) * self.cfg.step_m) * (-1.0 if backward else 1.0)    # rear-axle travel
+        th = k * s
+        if abs(k) < 1e-9:
+            rx, ry = -self.half_wb + s, np.zeros_like(s)
+        else:
+            rx, ry = -self.half_wb + np.sin(th) / k, (1.0 - np.cos(th)) / k
+        c, sn = np.cos(th)[:, None], np.sin(th)[:, None]
+        cx = rx[:, None] + c * (self.half_wb + self.bx)                   # body centre after travel s
+        cy = ry[:, None] + sn * (self.half_wb + self.bx)
+        dx, dy = px[None, :] - cx, py[None, :] - cy
+        qx, qy = c * dx + sn * dy, -sn * dx + c * dy             # point in the moved body frame (body centre)
+        hit = self._inside(qx, qx + self.bx, qy, mm)
+        rows = hit.any(axis=1)
+        if not rows.any():
+            return float("inf"), None
+        i = int(np.argmax(rows))
+        cand = np.flatnonzero(hit[i])
+        j = int(cand[np.argmin(px[cand] ** 2 + py[cand] ** 2)])
+        return float(i * self.cfg.step_m), int(idx[j])
+
+    def _inside(self, x_body, x_ref, y, margin):
+        """Inside the car's outline: the body rectangle (x_body from the body centre) or, if set, the
+        wheel band (x_ref from the reference point), each widened by margin on both sides."""
+        inside = (np.abs(x_body) <= self.front) & (np.abs(y) < self.hw + margin)
+        if self.ww > self.hw:
+            inside |= (np.abs(x_ref) <= self.wl) & (np.abs(y) < self.ww + margin)
+        return inside
 
     def path_distance(self, angles, ranges, steer: float, backward: bool = False) -> float:
-        """Distance (m) from the bumper to the nearest lidar point in the car's path; inf if none."""
+        """How far (m) the car can drive along the arc before touching a lidar point; inf if free."""
         return self.nearest(angles, ranges, steer, backward)[0]
 
     # ------------------------------------------------------------------ decision
@@ -248,7 +279,11 @@ class RecoveryGuard(FrontGuard):
         if d > c.resume_m:                              # nothing better than the policy's short way: try it slowly
             self.mode, self.t_go = "slow", t
             return float(steer), min(float(throttle_pct), THROTTLE_MIN), {**info, "state": "slow"}
-        back_steer = -float(side)                       # backing with the wheels the other way swings the nose to `side`
+        # Back up so the nose swings towards where the policy is trying to turn (it knows where the course
+        # goes; a turn that is too tight from here gets room), or towards the more open side if it isn't
+        # turning. Backing with the wheels the other way swings the nose to that side.
+        want = int(np.sign(steer)) if abs(steer) >= 0.3 else side
+        back_steer = -float(want)
         if self.backups < c.max_backups and self.path_distance(angles, ranges, back_steer, backward=True) > c.rear_stop_m + 0.05:
             self.backups += 1
             self.back_steer = back_steer
