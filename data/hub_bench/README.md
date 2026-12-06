@@ -8,8 +8,10 @@ Steering only in the bench runs; the throttle stayed at 0. `drive_test.py` spins
 |---|---|---|
 | `bench_2026-12-06_155218.log` | `python3 -u pi/bench.py --scan 600` | branch `jason/T5-pi-loop`, commit 03f3499 plus the one-connection `bench.py` |
 | `bench2_2026-12-06_160335.log` | `pi/bench.py --scan 600 --quick`, then `pi/bench.py --scan 60 --quick` | commit 6765133 plus the raw stream check and BLE program start; run 2 started the hub program without a button press |
-| `hubtests_2026-12-06_161256.log` | `pi/drive_test.py --max 60 --scan 60`, then `pi/bench.py --scan 60` | the commit that adds `drive_test.py`; Pi on QF55 Wi-Fi (5 GHz) |
+| `hubtests_2026-12-06_161256.log` | `pi/drive_test.py --max 60 --scan 60`, then `pi/bench.py --scan 60` | the commit that adds `drive_test.py`; Pi on Wi-Fi (5 GHz) |
 | `drive_test_20261206_161334.npz` | raw telemetry of that drive test: `t` (Pi monotonic s), `rear_dps`, `front_dps`, `power`, `battery_mv`, `marks` (power, start t, seconds), `t_silent` (last command before the watchdog check) | same |
+
+Redaction: in `hubtests_2026-12-06_161256.log` one label line printed by the test script named the Wi-Fi network; the name is removed (no measurement changed).
 
 Each latency mode in the log is 8 trials, alternating `l030` and `l000`. Steering timing alternates
 `r100` and `l100` every 2 s, 3 times each way.

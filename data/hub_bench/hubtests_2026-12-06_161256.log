@@ -20,7 +20,7 @@
 watchdog: driving at 500 deg/s, last command at 0; hub power 0 reported at 469 ms, motor under 10 % at 709 ms
 battery 7206-7286 mV during the test
 
-== full bench (steering timing, latency) with Wi-Fi on QF55 5 GHz
+== full bench (steering timing, latency) with Wi-Fi on 5 GHz
 [hub] scanning for 'Pybricks Hub' ...
 [hub] connected to 2A:F9:48:57:55:06
 [hub] program not running: starting it over BLE (the steering calibrates, wheels do not turn)

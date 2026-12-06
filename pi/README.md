@@ -19,8 +19,8 @@ Runs on the car's Raspberry Pi 4B (Ubuntu 24.04, Python 3.12, user `amma`). Lida
 
 ## Setup (done on 2026-12-06)
 
-Network: the Pi joins Jason's home Wi-Fi (QF55, NetworkManager profile `QF55`, autoconnect priority 200,
-WPA2) at boot and is at 192.168.0.75 (DHCP) or `amma.local`. Where QF55 is not in range it starts its own
+Network: the Pi joins Jason's home Wi-Fi (a NetworkManager profile named after it, autoconnect priority 200,
+WPA2) at boot and is at 192.168.0.75 (DHCP) or `amma.local`. Where that network is not in range it starts its own
 hotspot `hotpi` as before (priority 100; the Pi is then 10.42.0.1). The Ethernet cable also works through
 Windows Internet Connection Sharing (Pi at 192.168.137.49). Checked with a reboot on 2026-12-06.
 
@@ -57,7 +57,7 @@ Copy `legocar/`, `policies/` and `pi/` into one folder on the Pi (`~/legocar_rl`
   - Telemetry: one line every 52 ms on the hub clock, all lines whole, no backlog over 10 s (`bench.py
     --quick`). The hub sends stdout in pieces of 19 bytes, so a DATA line spans several BLE
     notifications; `hub.py` joins them into lines. The IMU and battery fields arrive (battery 7.2 V).
-  - The same bench with the Pi on QF55 Wi-Fi (5 GHz): the same numbers (ack round trip 76 ms, steering
+  - The same bench with the Pi on the home Wi-Fi (5 GHz): the same numbers (ack round trip 76 ms, steering
     213 ms, lock to lock 0.36 s), so Wi-Fi on 5 GHz does not slow the BLE link.
 - Drive motors on the rack, unloaded (`drive_test.py`, raw data `data/hub_bench/drive_test_*.npz`):
 
