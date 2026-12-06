@@ -1,0 +1,169 @@
+"""T5: the car loop on the Raspberry Pi. Lidar -> observation -> ONNX policy -> guard -> hub, once per scan.
+
+    python3 pi/car_loop.py --dry-run --seconds 20                 # lidar + policy + guard, nothing sent
+    python3 pi/car_loop.py --policy policies/ppo_all_seed0_nospeed.onnx --guard recover --seconds 30
+
+Everything between the scan and the command is legocar/deploy.py (coord/INTERFACES.md) and
+legocar/guard.py, the same code the 2D and Isaac evaluations ran. Safety:
+- no new scan for 0.3 s -> stop command (watchdog); none for 1.5 s -> stop and quit;
+- any exception, Ctrl-C, or the end of --seconds -> stop and straighten (twice), then disconnect;
+- --max-throttle caps the policy's 30-60 % (default 60, i.e. no cap).
+Writes logs/<time>_<policy>.npz (per step: time, raw action, command sent, guard state, path distance,
+hub telemetry) and, with --save-scans, every raw scan too (data/ material for T4).
+
+Not measured yet on this car: the forward angle of the lidar (FORWARD_DEG = 137, INTERFACES.md),
+what the hub does with "b030" (reverse, used by --guard recover), and the steering scale of "l100".
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE))
+
+from legocar.deploy import ObsBuilder, OnnxPolicy, raw_to_car_angles, to_command  # noqa: E402
+from legocar.guard import FrontGuard, RecoveryGuard  # noqa: E402
+from lidar import Lidar, resample  # noqa: E402
+
+FORWARD_DEG = 137.0
+STATE_CODE = {"go": 0, "slow": 1, "assist": 2, "wait": 3, "around": 4, "back": 5, "stop": 6, "watchdog": 7}
+
+
+def parse_sectors(specs):
+    out = []
+    for s in specs or []:
+        a, b = (float(v) for v in s.split("-"))
+        out.append((a % 360.0, b % 360.0))
+    return out
+
+
+def mask(raw_deg, r, sectors, min_range):
+    r = np.where(r < min_range, 0.0, r)
+    for a, b in sectors:
+        inside = ((raw_deg - a) % 360.0) <= ((b - a) % 360.0)
+        r = np.where(inside, 0.0, r)
+    return r
+
+
+async def main(a):
+    pol = OnnxPolicy(a.policy)
+    ob = ObsBuilder(include_speed=pol.include_speed, forward_deg=a.forward_deg)
+    guard = {"none": None, "stop": FrontGuard(), "recover": RecoveryGuard()}[a.guard]
+    sectors = parse_sectors(a.ignore_sector)
+    logdir = Path(a.logdir)
+    logdir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    name = f"{stamp}_{Path(a.policy).stem}_{a.guard}" + ("_dry" if a.dry_run else "")
+
+    lid = Lidar(a.port).start()
+    loop = asyncio.get_running_loop()
+    if not await loop.run_in_executor(None, lid.wait, 3.0):
+        lid.stop()
+        raise SystemExit(f"no lidar scan in 3 s on {a.port} ({lid.error or 'nothing received'})")
+    print(f"[car] lidar ok, {lid.rpm_hz:.1f} Hz; policy {Path(a.policy).name}, guard {a.guard}, "
+          f"forward {a.forward_deg} deg, ignored sectors {sectors or 'none'}, min range {a.min_range} m", flush=True)
+
+    hub = None
+    if not a.dry_run:
+        from hub import Hub
+        hub = Hub(log=lambda m: print(m, flush=True))
+        await hub.connect()
+        await hub.wait_ready(a.ready_timeout)
+        await hub.stop()
+
+    rows, scans = [], []
+    t0 = time.monotonic()
+    t_last_scan = t0
+    last_print = -1.0
+    reason = "time up"
+    try:
+        while time.monotonic() - t0 < a.seconds:
+            got = await loop.run_in_executor(None, lid.wait, 0.3)
+            now = time.monotonic()
+            if not got:
+                if hub:
+                    await hub.stop()
+                rows.append([now - t0, np.nan, np.nan, 0.0, 0.0, STATE_CODE["watchdog"], np.nan, np.nan, np.nan, 0.0])
+                print(f"[car] {now - t0:6.2f}s watchdog: no scan for {now - t_last_scan:.2f} s -> stop", flush=True)
+                if now - t_last_scan > 1.5:
+                    reason = "lidar lost"
+                    break
+                continue
+            t_last_scan = now
+            t_scan, raw_pts, r_pts = lid.latest()
+            raw_deg, r = resample(raw_pts, mask(raw_pts, r_pts, sectors, a.min_range))
+            speed = hub.speed_mps if (hub and pol.include_speed) else (0.0 if pol.include_speed else None)
+            obs = ob.build(raw_deg, r, speed)
+            act = pol(obs)
+            ob.record(act)
+            steer, thr = to_command(act)
+            thr = min(thr, a.max_throttle)
+            info = {"state": "go", "d_path": np.inf}
+            if guard is not None:
+                steer, thr, info = guard(steer, thr, raw_to_car_angles(raw_deg, a.forward_deg), r, now - t0)
+            if hub:
+                await hub.drive(steer, thr)
+            rows.append([now - t0, float(act[0]), float(act[1]), steer, thr, STATE_CODE.get(info["state"], -1),
+                         float(info.get("d_path", np.inf)), hub.motor_dps if hub else np.nan,
+                         hub.steer_deg if hub else np.nan, 1e3 * (time.monotonic() - t_scan)])
+            if a.save_scans:
+                scans.append((now - t0, raw_pts.astype(np.float32), r_pts.astype(np.float32)))
+            if now - t0 - last_print >= a.print_every:
+                last_print = now - t0
+                front = np.min(np.where(np.cos(raw_to_car_angles(raw_deg, a.forward_deg)) > 0.97, np.where(r > 0, r, 9), 9))
+                print(f"[car] {now - t0:6.2f}s steer {steer:+.2f} thr {thr:+5.1f}% {info['state']:6s} "
+                      f"path {min(info.get('d_path', np.inf), 9):.2f} m  front {front:.2f} m"
+                      + (f"  hub {hub.motor_dps:+.0f} deg/s, steer motor {hub.steer_deg:+.0f} deg" if hub else ""), flush=True)
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        reason = "stopped by user"
+    finally:
+        if hub:
+            await hub.close()
+        lid.stop()
+        cols = ["t", "act_steer", "act_throttle", "cmd_steer", "cmd_throttle_pct", "guard_state", "d_path",
+                "hub_motor_dps", "hub_steer_deg", "scan_to_cmd_ms"]
+        arr = np.array(rows, dtype=np.float64).reshape(-1, len(cols))
+        extra = {}
+        if scans:
+            extra = {"scan_t": np.array([s[0] for s in scans]),
+                     "scan_deg": np.array([s[1] for s in scans], dtype=object),
+                     "scan_m": np.array([s[2] for s in scans], dtype=object)}
+        np.savez(logdir / f"{name}.npz", log=arr, cols=np.array(cols), **extra)
+        meta = {"policy": a.policy, "guard": a.guard, "dry_run": a.dry_run, "forward_deg": a.forward_deg,
+                "ignore_sector": a.ignore_sector, "min_range": a.min_range, "max_throttle": a.max_throttle,
+                "steps": len(rows), "end": reason, "lidar_scans": lid.n_scans, "lidar_bad_crc": lid.bad_crc,
+                "states": {k: int(np.sum(arr[:, 5] == v)) for k, v in STATE_CODE.items() if np.any(arr[:, 5] == v)},
+                "scan_to_cmd_ms_mean": float(np.nanmean(arr[:, 9])) if len(arr) else None,
+                "hub_write_ms_mean": float(np.mean(hub.write_ms)) if hub and hub.write_ms else None,
+                "hub_data_msgs": hub.n_data if hub else None}
+        (logdir / f"{name}.json").write_text(json.dumps(meta, indent=2))
+        print(f"[car] {reason}; {len(rows)} steps; log {logdir / name}.npz; {json.dumps(meta['states'])}", flush=True)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--policy", default=str(ROOT / "policies" / "ppo_all_seed0_nospeed.onnx"))
+    ap.add_argument("--guard", choices=["none", "stop", "recover"], default="recover")
+    ap.add_argument("--dry-run", action="store_true", help="no hub: run lidar, policy and guard and print the commands")
+    ap.add_argument("--seconds", type=float, default=30.0)
+    ap.add_argument("--forward-deg", type=float, default=FORWARD_DEG, help="raw lidar angle of the car's nose")
+    ap.add_argument("--ignore-sector", action="append", metavar="A-B",
+                    help="raw lidar degrees to treat as no return (parts of the car in view); repeatable")
+    ap.add_argument("--min-range", type=float, default=0.03, help="returns closer than this (m) count as none")
+    ap.add_argument("--max-throttle", type=float, default=60.0)
+    ap.add_argument("--port", default="/dev/ttyUSB0")
+    ap.add_argument("--ready-timeout", type=float, default=60.0)
+    ap.add_argument("--print-every", type=float, default=0.5)
+    ap.add_argument("--save-scans", action="store_true")
+    ap.add_argument("--logdir", default=str(ROOT / "logs"))
+    asyncio.run(main(ap.parse_args()))
