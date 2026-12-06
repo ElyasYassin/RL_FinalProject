@@ -24,6 +24,7 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T18 | Front guard: slow down / stop when something is in the car's path (safety layer after the policy, for the Pi loop T5; tested in Isaac with moving carts) | Jason | doing | `jason/T18-front-guard` | Policy and action mapping unchanged (DECISIONS #4) |
 | T19 | Retrain PPO with moving carts in the 2D env (opt-in env flag, defaults unchanged; obs/action unchanged), then test in Isaac | Jason | review | `jason/T19-train-movers`, PR #7 | Touches `legocar/env.py` and `scripts/train_policy.py` behind flags; Elyas told in log |
 | T20 | Hallway walkers: carts that walk back and forth along the corridor like a person (2D env opt-in + Isaac `--walkers`, `--course hallway`) | Jason | review | `jason/T20-walkers` (stacked on T19), PR #8 | Training env defaults unchanged |
+| T21 | Keep training PPO with walking carts added (2D env walkers 0-2, plus crossing carts 0-2 and the 3 cm margin): fine-tune of the T19 model and a fresh run | Jason | doing | `jason/T21-train-walkers` (stacked on T20) | Adds `--walkers` / `--init` to `scripts/train_policy.py` behind flags; defaults unchanged |
 | D1 | 2D simulator calibrated to measurements | Elyas | done | `df11d66` | |
 | D2 | Isaac Sim car model, exported assets, drive demo | Elyas | done | `df11d66` | |
 | D3 | Follow-the-Gap baseline in the 2D sim | Elyas | done | `df11d66` | 100% empty, 35% with boxes, 25% narrow |
