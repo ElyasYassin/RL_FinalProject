@@ -116,8 +116,9 @@ to stop the program, wait 15 s, and press again. Logs: `logs/autodrive_<date>.lo
 
 1. Switch the Pi on (and the hub, if you want to drive straight after). Give the Pi about a minute to boot
    and join the Wi-Fi.
-2. On the PC, open a terminal in this branch's folder (`jason/T5-pi-loop`; it has `pi/push_to_pi.py` and
-   the car code) and use the Python that has `paramiko` (the training venv has it).
+2. On the PC, open a terminal in the repo on `main` (`git pull` first; it has `pi/push_to_pi.py`, the car
+   code and every model in `policies/`, listed in `policies/README.md`) and use the Python that has
+   `paramiko` (the training venv has it).
 3. Copy the model: `python pi/push_to_pi.py --host <Pi address> <folder>/<name>.onnx`. The `.json` with the
    same name must sit next to the `.onnx`. This copies the car code and the model to the Pi, makes the model
    the current one, and restarts the service (a drive in progress stops).
@@ -131,7 +132,7 @@ Back to an earlier model: the same command with that `.onnx` (T21, the one on th
 
 ### From a Mac
 
-One-time setup: clone the repo and check out `jason/T5-pi-loop`; `python3 -m venv ~/venvs/legocar` and
+One-time setup: clone the repo (`main` has everything); `python3 -m venv ~/venvs/legocar` and
 `~/venvs/legocar/bin/pip install paramiko`; copy the `.env` (Pi_USER, Pi_Password) from the PC into the repo
 folder (it is git-ignored, so the clone does not have it). macOS resolves `.local` names, so `<Pi_USER>.local`
 usually works as the address. Then the same commands with `~/venvs/legocar/bin/python pi/push_to_pi.py ...`.
