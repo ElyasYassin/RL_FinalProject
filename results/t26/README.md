@@ -125,3 +125,66 @@ Held-out success in % for those five, the four best-by-validation models and one
 
 All within about +-2 of T25's 74.7. The best-by-validation models are 1-2 points higher on the held-out
 courses but worse in the room scenes; the best room checkpoints are level with T25 on the held-out courses.
+
+## Round 3 (trained): more weight on the room-like courses
+
+Training commit 3706353, from `ppo_t25_room` again, lr 3e-5, as round 2 but the course mix counts gates and
+clutter twice (train+narrow+tight+clutter+gates+gates+clutter, so 4 of 7 episodes are room-like) and checkpoints
+every 500k steps (`runs/run_t26_r3.sh`, not in git):
+
+    COMMON="... --course train+narrow+tight+clutter+gates+gates+clutter --save-every 500000 --tag _t26r3"
+    python scripts/train_policy.py $COMMON --seed 3 --guard-penalty 1.5
+    python scripts/train_policy.py $COMMON --seed 4 --guard-penalty 1.5
+    python scripts/train_policy.py $COMMON --seed 3                        # control: no penalty
+
+Wall time 4850-5190 s each (three at once; slower than rounds 1-2 because round 2's evaluations ran on the
+same PC meanwhile). Validation on this mix (47 % at the start):
+control 43-54 % (best at 1.1M), gp 1.5 seed 3 43-52 % (best at 1.4M), seed 4 44-54 % (best at 0.9M). No
+difference between penalty and control here.
+
+Room scenes for all 18 checkpoints and each run's best and final (`r3_room_all_checkpoints.csv`, no contact
+anywhere): every run gets worse in the room scenes the longer it trains. Through the gap at 500k / 1.5M / 3M
+steps: control 24 / 23 / 17 of 27, gp 1.5 seed 3 22 / 24 / 12, seed 4 25 / 23 / 15; guard stops per run go from
+1.6-2.8 to 3.6-5.8. Best by the room score:
+
+| model | gap through | stops | back-ups | photo out | median s | turn-arounds | score |
+|---|---|---|---|---|---|---|---|
+| T25 `ppo_t25_room` (replayed again) | 27/27 | 0.6 | 0.1 | 19/20 | 9 | 0.15 | 1.80 |
+| gp 1.5 seed 4, 500k | 25/27 | 1.6 | 0.5 | 19/20 | 13 | 0.30 | 1.59 |
+| control, 1000k | 23/27 | 1.6 | 0.7 | 20/20 | 26 | 1.00 | 1.44 |
+| gp 1.5 seed 3, best (1.4M) | 23/27 | 1.3 | 0.9 | 18/20 | 22 | 0.75 | 1.41 |
+| control, best (1.1M) | 25/27 | 1.9 | 0.6 | 19/20 | 30 | 1.05 | 1.38 |
+| gp 1.5 seed 4, best (0.9M) | 18/27 | 3.0 | 2.2 | 17/20 | 28 | 1.20 | 0.94 |
+| finals (3M) | 14-17/27 | 3.8-4.4 | 2.7-3.0 | 12-19/20 | 12-30 | 0.40-1.15 | 0.44-0.99 |
+
+For comparison, round 1's gp 1.5 final scores 1.67 (26/27, 0.8 stops, 20/20 in 21 s).
+
+Held-out success in % for the two best room checkpoints and the three best-by-validation models
+(`r3_heldout_real_car.csv`):
+
+| model | tight | narrow | train | real_a | real_b | clutter | gates | mean |
+|---|---|---|---|---|---|---|---|---|
+| gp 1.5 seed 4, 500k | 52 | 84 | 88 | 100 | 100 | 64 | 48 | 76.6 |
+| control, 1000k | 55 | 81 | 81 | 100 | 100 | 55 | 52 | 74.9 |
+| gp 1.5 seed 3, best (1.4M) | 52 | 84 | 89 | 100 | 100 | 63 | 59 | 78.1 |
+| control, best (1.1M) | 60 | 81 | 82 | 100 | 100 | 60 | 53 | 76.6 |
+| gp 1.5 seed 4, best (0.9M) | 54 | 81 | 84 | 100 | 100 | 58 | 52 | 75.6 |
+
+Again level with T25 (74.7) or 1-3 points above, within the noise of about +-2. Counting room-like courses twice
+did not help in the room scenes.
+
+## Conclusion
+
+- **Keep `ppo_t25_room` on the car.** None of the 88 T26 models (11 runs, checkpoints, best and final) matches it
+  in the room scenes with the car's guard, and none is clearly better on the held-out courses (all within about
+  +-2 of its 74.7 %).
+- **Spare: `policies/ppo_t26_guard.onnx`** (round 1, gp 1.5, lr 3e-5, final). The closest in the room scenes
+  (26/27 through the gap, 0.8 stops; 20/20 out of the photo spot but in 21 s instead of 9 s), 75.3 % held-out,
+  and 57 % in tight corridors instead of T25's 48 %. Worth a try if T25 gets stuck in tight spots on the car.
+  Load it with `python pi/push_to_pi.py policies/ppo_t26_guard.onnx` (`pi/README.md`).
+- The guard penalty lifts validation on the training mix a little in rounds 1-2 (best 45-50 % vs 42 % for the
+  control; in round 3 the control did as well) but not the room scenes. More training on the mix moves every run away from T25's room behaviour,
+  control included, and validation on the mix does not predict the room scenes. A next step would be to train
+  or pick checkpoints on scenes that do (gaps in walls, objects right ahead) with the car's guard in the loop.
+- The reward-normalization warm-up (`--norm-warmup`) is worth keeping for any continued run: no drop at the
+  start.
