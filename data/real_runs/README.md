@@ -50,3 +50,21 @@ GuardConfig defaults (slow 0.45 m, stop 0.15 m, way through 0.40 m) and the turn
 Changed afterwards (pi/car_loop.py defaults = legocar/guard.py REAL_CAR, pi/turnaround.py): slow 0.22 m,
 stop 0.10 m, resume 0.15 m, way through 0.25 m; turn-around rule 15 s / 0.30 m / 70 %, and a turn-around
 finishes only with 0.40 m free ahead (exit_m, no longer the guard's way-through distance).
+
+## Stuck between a can and a canister (2026-12-06 21:45, with scans)
+
+`20261206_214558_ppo_t21_mix_cont_recover.{npz,json}` (with every scan: `scan_t`, `scan_deg`, `scan_m`): T21
+policy, guard thresholds as REAL_CAR then (slow 0.22, stop 0.10, way through 0.25 m), 68 s, ended "stuck, needs
+help". The car drove straight at a spray can with open space on its left (user). Last scan (photo taken by the
+user at the same moment): the can 8 cm ahead of the nose, a wipes canister 5 cm off the right side, 0.32 m free
+on the left, 1.1 m free straight behind. Free path backing up: full left lock 0.06 m, full right lock 0.54 m,
+straight 1.12 m. The guard and the turn-around only backed up at full lock, the turn-around had chosen to
+turn right (into the canister and the can), so both its legs were blocked and it gave up twice.
+
+Changed afterwards (legocar/guard.py REAL_CAR, pi/turnaround.py): back-ups try half lock, straight and the
+other way when the full-lock swing has no room; after a back-up the policy gets the car back only with 0.45 m
+free on its way (else the guard drives the freest arc first); from the second back-up in a row the nose
+swings towards the more open side; a blocked turn-around backs out straight (0.15 m) and chooses its side
+again. 2D sim of this spot (walls, can, canister, bottle; T21 policy; 20 runs): out 19 -> 20, median 26 s ->
+14 s, turn-arounds 1.05 -> 0.2 per run. 120 sim courses (tight/narrow/real_a/real_b, calibrated car, lidar
+noise): no contact, same results as before. Dead-end test (pi/test_turnaround_2d.py, 0.6-1.2 m, 90 s): 31/32 out.

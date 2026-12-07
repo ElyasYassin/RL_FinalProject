@@ -38,12 +38,13 @@ class TurnAround:
     def __init__(self, guard, leg_m: float = 0.30, target_deg: float = 150.0, max_s: float = 45.0,
                  trigger_s: float = 15.0, min_progress_m: float = 0.30, busy_frac: float = 0.7,
                  settle_s: float = 0.45, leg_s: float = 3.0, pct: float = 30.0, end_m: float = 0.08,
-                 blocked_s: float = 3.0, exit_m: float = 0.40):
+                 blocked_s: float = 3.0, exit_m: float = 0.40, unwedge_m: float = 0.15, max_unwedge: int = 2):
         self.g = guard
         self.leg_m, self.target, self.max_s = leg_m, math.radians(target_deg), max_s
         self.trigger_s, self.min_progress_m, self.busy_frac = trigger_s, min_progress_m, busy_frac
         self.settle_s, self.leg_s, self.pct, self.end_m, self.blocked_s = settle_s, leg_s, pct, end_m, blocked_s
         self.exit_m = exit_m                # done needs this much free path straight ahead (its own, not the guard's route_m)
+        self.unwedge_m, self.max_unwedge = unwedge_m, max_unwedge
         self.fails = 0                     # turns in a row that did not finish ("gave up", "blocked")
         self.active = False
         self.hist: deque = deque()          # (t, x, y, busy)
@@ -76,12 +77,13 @@ class TurnAround:
         self.dir = 1 if room[1] >= room[-1] else -1          # +1: turn counter-clockwise (left)
         self.active, self.t0, self.yaw0, self.yaw_prev, self.turned = True, t, yaw, yaw, 0.0
         self.t_blocked = None
+        self.unwedges = 0
         self.count += 1
         self._leg("back", t, x, y)
 
     def _leg(self, kind: str, t: float, x: float, y: float) -> None:
         self.kind, self.t_leg, self.leg_xy = kind, t, (x, y)
-        self.steer = -self.dir if kind == "back" else self.dir
+        self.steer = 0.0 if kind == "unwedge" else (-self.dir if kind == "back" else self.dir)
 
     def on_stall(self, t: float, x: float, y: float) -> None:
         if self.active:
@@ -97,12 +99,23 @@ class TurnAround:
             return self._finish(t, "turned")
         if t - self.t0 > self.max_s or self.turned > 1.5 * self.target:
             return self._finish(t, "gave up")
-        back = self.kind == "back"
+        back = self.kind in ("back", "unwedge")
         d = g.path_distance(angles, ranges, self.steer, backward=back)
         info["d_path"] = d
         if t - self.t_leg < self.settle_s:                     # steer first, standing still
             return float(self.steer), 0.0, info
         moved = math.hypot(x - self.leg_xy[0], y - self.leg_xy[1])
+        if self.kind == "unwedge":                             # straight back, then choose the side again
+            if moved >= self.unwedge_m or d < self.end_m or t - self.t_leg > self.leg_s:
+                if abs(self.turned) < math.radians(45):
+                    room = {k: g.path_distance(angles, ranges, -k, backward=True) + g.path_distance(angles, ranges, k)
+                            for k in (1, -1)}
+                    new = 1 if room[1] >= room[-1] else -1
+                    if new != self.dir:
+                        self.dir, self.turned = new, -self.turned
+                self._leg("fwd", t, x, y)
+                return float(self.steer), 0.0, info
+            return 0.0, -self.pct, info
         if moved >= self.leg_m or d < self.end_m or t - self.t_leg > self.leg_s:
             # switch to the other leg only if it has room; never swing the steering to and fro on the spot
             d_other = g.path_distance(angles, ranges, -self.steer, backward=not back)
@@ -113,6 +126,13 @@ class TurnAround:
             if d >= self.end_m:                                # the other way is blocked: keep on this one
                 self.t_blocked = None
                 return float(self.steer), (-self.pct if back else self.pct), info
+            # both blocked: a full-lock leg swings the nose or the tail sideways; with room straight behind, back
+            # out straight and choose the side again (2026-12-06 21:45: can ahead, canister beside the nose)
+            if self.unwedges < self.max_unwedge and g.path_distance(angles, ranges, 0.0, backward=True) >= self.end_m + 0.05:
+                self.unwedges += 1
+                self.t_blocked = None
+                self._leg("unwedge", t, x, y)
+                return 0.0, 0.0, info
             if self.t_blocked is None:                         # both blocked: hold still
                 self.t_blocked = t
             if t - self.t_blocked > self.blocked_s:

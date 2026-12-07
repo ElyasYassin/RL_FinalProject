@@ -1,0 +1,35 @@
+{
+  "policy": "policies/ppo_t21_mix_cont.onnx",
+  "guard": "recover",
+  "guard_m": {
+    "slow_m": 0.22,
+    "stop_m": 0.1,
+    "resume_m": 0.15,
+    "route_m": 0.25
+  },
+  "dry_run": false,
+  "forward_deg": 0.0,
+  "ignore_sector": null,
+  "min_range": 0.03,
+  "max_throttle": 60.0,
+  "steps": 685,
+  "end": "stuck, needs help (two turn-arounds in a row did not finish)",
+  "stalls": 0,
+  "stall_check": true,
+  "turnarounds": 2,
+  "lidar_scans": 6791,
+  "lidar_bad_crc": 0,
+  "states": {
+    "go": 114,
+    "slow": 42,
+    "assist": 8,
+    "wait": 159,
+    "around": 28,
+    "back": 51,
+    "turn": 283
+  },
+  "scan_to_cmd_ms_mean": 20.81853388759409,
+  "hub_write_ms_mean": 1.7017248569218124,
+  "hub_data_msgs": 1317,
+  "hub_battery_mv": 7375.0
+}

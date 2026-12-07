@@ -92,6 +92,12 @@ class GuardConfig:
     progress_s: float = 2.0       # driving this long without a stop resets the back-up count
     arcs: int = 9                 # candidate steering values from -1 to 1
     assist_steps: tuple = (0.15, 0.3, 0.45, 0.6)   # steering assist: try the policy's steer +- these
+    back_options: tuple = (1.0,)  # back-up steering, as fractions of the full swing, tried in this order until one
+                                  # has room behind (default: full lock only, as in the T18 results)
+    after_back_m: float = 0.0     # after a back-up the policy's own way needs route_m + this to take over again
+                                  # (else the freest arc first); 0 = as in the T18 results
+    open_side_from: int = 99      # from this back-up in a row on, swing the nose towards the more open side
+                                  # instead of where the policy steers (99 = never, as in the T18 results)
 
 
 # The real car (T23, 2026-12-06). It is slower than the speed model the defaults above were set for:
@@ -101,7 +107,15 @@ class GuardConfig:
 # drive through a cluttered room (median free path 0.24 m) and the car felt far too careful. 2D sim, calibrated
 # car, datasheet lidar noise, T21 policy, 30 courses each of tight/narrow/real_a/real_b: no contact with these
 # values or the defaults; guard in charge 25 % vs 30 % of the time on tight, 8 % vs 24 % on real_b.
-REAL_CAR = GuardConfig(slow_m=0.22, stop_m=0.10, resume_m=0.15, route_m=0.25)
+# back_options: a full-lock back-up swings the nose sideways; with something just beside the nose (2026-12-06
+# 21:45: a can 8 cm ahead, a canister 5 cm off the right side, 1.1 m free straight behind) it had no room and the
+# guard gave up ("stuck"), so on the car it also tries half lock, straight back, then the other way.
+# after_back_m, open_side_from: in the same spot the policy drove straight back at the can after each back-up
+# (it had 0.25 m, route_m, again) and the guard swung the nose the way the policy wanted, towards the canister,
+# with plenty of room on the left. So after a back-up the policy gets the car back only with 0.45 m free on its
+# way, else the guard drives the freest arc first, and from the second back-up in a row it swings to the open side.
+REAL_CAR = GuardConfig(slow_m=0.22, stop_m=0.10, resume_m=0.15, route_m=0.25, back_options=(1.0, 0.5, 0.0, -0.5, -1.0),
+                       after_back_m=0.20, open_side_from=1)
 
 
 class FrontGuard:
@@ -214,6 +228,7 @@ class RecoveryGuard(FrontGuard):
         self.hist: deque = deque(maxlen=16)
         self.counts = {"wait": 0, "around": 0, "back": 0, "assist": 0}
         self._assisting = False
+        self.after_back = False
 
     def _enter(self, mode: str, t: float) -> None:
         self.mode, self.t_mode = mode, t
@@ -316,14 +331,15 @@ class RecoveryGuard(FrontGuard):
             d_b = self.path_distance(angles, ranges, self.back_steer, backward=True)
             if d_b < c.rear_stop_m or t - self.t_mode > c.backup_s:
                 self._enter("wait", t)                  # then decide again
+                self.after_back = True
             else:
                 return self.back_steer, -c.reverse_pct, {**info, "state": "back"}
 
         # waiting: the order below is the guard's choice
         waited = t - self.t_mode
         moving = self._moving(t, angles, ranges)
-        if d >= c.route_m:                              # the policy's own way is clear: go
-            self.mode, self.t_go = "slow", t
+        if d >= c.route_m + (c.after_back_m if self.after_back else 0.0):   # the policy's own way is clear: go
+            self.mode, self.t_go, self.after_back = "slow", t, False
             return float(steer), min(float(throttle_pct), THROTTLE_MIN), {**info, "state": "slow"}
         if waited < c.settle_s or (moving and waited < c.wait_moving_s):
             return float(steer), 0.0, {**info, "state": "wait", "reason": "moving" if moving else "settle"}
@@ -332,21 +348,24 @@ class RecoveryGuard(FrontGuard):
         s_best, d_best, side = self.best_arc(angles, ranges)
         if d_best >= c.route_m:                         # another way is clear: take it for a while
             self.route_steer = s_best
+            self.after_back = False
             self._enter("around", t)
             return s_best, THROTTLE_MIN, {**info, "state": "around"}
         if d > c.resume_m:                              # nothing better than the policy's short way: try it slowly
-            self.mode, self.t_go = "slow", t
+            self.mode, self.t_go, self.after_back = "slow", t, False
             return float(steer), min(float(throttle_pct), THROTTLE_MIN), {**info, "state": "slow"}
         # Back up so the nose swings towards where the policy is trying to turn (it knows where the course
         # goes; a turn that is too tight from here gets room), or towards the more open side if it isn't
         # turning. Backing with the wheels the other way swings the nose to that side.
-        want = int(np.sign(steer)) if abs(steer) >= 0.3 else side
-        back_steer = -float(want)
-        if self.backups < c.max_backups and self.path_distance(angles, ranges, back_steer, backward=True) > c.rear_stop_m + 0.05:
-            self.backups += 1
-            self.back_steer = back_steer
-            self._enter("back", t)
-            return back_steer, -c.reverse_pct, {**info, "state": "back"}
+        want = int(np.sign(steer)) if (abs(steer) >= 0.3 and self.backups < c.open_side_from) else side
+        if self.backups < c.max_backups:
+            for frac in c.back_options:            # full swing first; then less, straight back, the other way
+                back_steer = -float(want) * frac
+                if self.path_distance(angles, ranges, back_steer, backward=True) > c.rear_stop_m + 0.05:
+                    self.backups += 1
+                    self.back_steer = back_steer
+                    self._enter("back", t)
+                    return back_steer, -c.reverse_pct, {**info, "state": "back"}
         return float(steer), 0.0, {**info, "state": "wait", "reason": "stuck"}
 
 
