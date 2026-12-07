@@ -101,3 +101,29 @@ To: elyas    Speed model (contract, needs your OK): either (a) leave params.py a
              (b) for any retrain and nothing on the Pi until then. Your call.
 Needs reply: yes
 Blocking:    none
+
+## 2026-12-06 20:05 — Long run with turn-around; T22 training on a calibrated sim (72 slices); T23 start-up service
+Done:        - **Turn-around at dead ends** (`pi/turnaround.py`, commit 2a02431 on `jason/T5-pi-loop`): multi-point turn
+               when the guard is stuck or the car makes no progress for 10 s. 2D sim (`pi/test_turnaround_2d.py`):
+               dead ends 0.6-1.0 m wide, 20/20 out, no contact. Long run on the car: 518 s, 48 m of wheel travel,
+               14 clean turns (150-223 deg); then the car got wedged and the first version swung the steering on the
+               spot. Fixed (holds still, ends the run after 2 failed turns); boxed-in sim test passes.
+             - **T22** (branch `jason/T22-fine-lidar`, f8e4ca0), with Jason's OK, an experiment: `legocar/calib.py`
+               REAL_20261206 = NOMINAL with the car's measurements (speed 0.00577 u - 0.002 on carpet, steer_rate 5.6,
+               latency 0.10 s = scan age + Pi + BLE, speed noise 0.015); new course preset `tight` (0.55-0.75 m, bends
+               0.6-0.95 m, small boxes leaving >= 0.32 m); `train_policy.py --n-beams 72 --nominal real`. Training
+               now: `--dr all --course train+narrow+tight --collision-margin 0.03 --steps 3000000 --val-episodes 50
+               --vec subproc` with 72 slices (seeds 0, 1) and the same with 36 slices (seed 0) as the control.
+               The T8 policy in that sim: tight 53 % (40 eps), narrow 65 %, train 65 % (20 eps each).
+             - **T23** (`jason/T5-pi-loop`, 96db70f): `pi/push_to_pi.py` copies code + a policy to the Pi and installs
+               a start-up service; the car drives only after the hub button is pressed, and stops on a second press.
+               Not installed yet: the Pi went offline (battery) before the install.
+To: elyas    1) Contract proposal (needs your OK): a policy option with 72 lidar sectors of 5 deg (obs 72 + speed + 6
+                = 79). `legocar/deploy.py` reads `n_beams` from the policy json (default 36, so every existing policy
+                works unchanged); same edit on T22 and T5. If you'd rather keep 36, the T22 control run is 36 slices
+                on the same calibrated sim, so we get a usable model either way. INTERFACES.md unchanged until you say.
+             2) Small additions in your paths on my branch: `legocar/courses.py` (preset `tight`),
+                `scripts/train_policy.py` (`--n-beams`, `--raw-beams`, `--nominal`), `scripts/export_policy.py`
+                (writes `n_beams`). params.py untouched: the calibrated values live in `legocar/calib.py`.
+Needs reply: yes
+Blocking:    none
