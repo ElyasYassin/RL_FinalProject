@@ -34,7 +34,7 @@ FLOORS = ("vct", "checker", "concrete", "wood", "carpet", "asphalt")
 MOVERS = (0, 1, 2, 3)
 MOVER_P = (0.2, 0.35, 0.3, 0.15)
 KEYS = ["episode", "controller", "course", "course_seed", "floor", "movers", "movers_placed", "mover_speed", "trial",
-        "result", "hit_mover", "progress", "sim_time_s", "mean_speed_mps", "dev_mean_m"]
+        "result", "hit_mover", "hit_part", "progress", "sim_time_s", "mean_speed_mps", "dev_mean_m", "guard_stops"]
 
 
 def sample(seed: int, k: int, courses, floors) -> dict:
@@ -57,6 +57,8 @@ def main():
     ap.add_argument("--start", type=int, default=0, help="first episode index (to resume a stopped loop)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--gui", action="store_true", help="watch live: one window per episode")
+    ap.add_argument("--guard", nargs="?", const="stop", default=None, choices=("stop", "recover"),
+                    help="front guard after every controller (drive_demo.py --guard)")
     ap.add_argument("--hold", type=float, default=4.0, help="with --gui: seconds the result stays up")
     ap.add_argument("--courses", nargs="+", default=list(COURSES))
     ap.add_argument("--floors", nargs="+", default=list(FLOORS))
@@ -71,8 +73,13 @@ def main():
     csv_p = Path(a.csv)
     csv_p.parent.mkdir(parents=True, exist_ok=True)
     new = not csv_p.exists()
+    if new:
+        keys = KEYS
+    else:                                  # appending: keep that file's columns
+        with open(csv_p, newline="") as f0:
+            keys = next(csv.reader(f0))
     with open(csv_p, "a", newline="") as fcsv:
-        w = csv.DictWriter(fcsv, KEYS)
+        w = csv.DictWriter(fcsv, keys, extrasaction="ignore")
         if new:
             w.writeheader()
         counts = {}
@@ -87,6 +94,7 @@ def main():
                    "--assets-dir", str(Path(a.out) / "_assets")]     # own USD files: safe beside an eval run
             cmd += ["--controller", "policy", "--policy", pol] if pol else ["--controller", "ftg"]
             cmd += ["--gui", "--hold", str(a.hold), "--gui-wait", "3"] if a.gui else ["--no-render"]
+            cmd += ["--guard", a.guard] if a.guard else []
             print(f"[loop] episode {k}: {name} | course {cfg['course']} (seed {cfg['course_seed']}) | floor {cfg['floor']}"
                   f" | {cfg['movers']} moving cart(s) at {cfg['mover_speed']} m/s", flush=True)
             t0 = time.time()
@@ -101,9 +109,11 @@ def main():
             else:
                 lg = json.loads(log_p.read_text())
                 row = {"episode": k, "controller": name, **cfg, "movers_placed": len(lg.get("movers", [])),
-                       "result": lg["result"], "hit_mover": lg.get("hit_mover", False), "progress": lg["progress"],
+                       "result": lg["result"], "hit_mover": lg.get("hit_mover", False),
+                       "hit_part": lg.get("hit_part") or "", "progress": lg["progress"],
                        "sim_time_s": lg["sim_time_s"], "mean_speed_mps": lg["mean_speed_mps"],
-                       "dev_mean_m": lg["isaac_vs_2d_path_deviation_m"]["mean"]}
+                       "dev_mean_m": lg["isaac_vs_2d_path_deviation_m"]["mean"],
+                       "guard_stops": (lg.get("guard") or {}).get("stops")}
             w.writerow(row)
             fcsv.flush()
             c = counts.setdefault(name, [0, 0])
@@ -111,6 +121,7 @@ def main():
             c[1] += 1
             tally = ", ".join(f"{n} {s}/{t}" for n, (s, t) in counts.items())
             print(f"[loop]   -> {row['result']}" + (" (hit a cart)" if row.get("hit_mover") else "")
+                  + (f" [{row['hit_part']}]" if row.get("hit_part") else "")
                   + f", progress {row.get('progress')}, {time.time() - t0:.0f} s  | so far: {tally}", flush=True)
 
 
