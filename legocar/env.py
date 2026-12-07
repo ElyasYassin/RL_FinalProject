@@ -45,6 +45,9 @@ class LegoCarEnv(gym.Env):
         collision, so the policy learns to keep that much room.
       walkers=(lo, hi) (T20): lo..hi carts that walk back and forth along the corridor like a person
         in a hallway (legocar.movers.Walker), speed drawn from walker_speed (m/s).
+      guard_penalty (T26): reward minus guard_penalty x (1 - d / slow_m) per step when the free path d along
+        the commanded steering, as the car's guard (legocar/guard.py REAL_CAR) sees it on the current scan,
+        is under slow_m (0.22 m), so the policy learns to stay out of the guard's way. info["guard_pen"].
     """
 
     metadata = {"render_modes": ["rgb_array", "human"], "render_fps": 10}
@@ -57,7 +60,7 @@ class LegoCarEnv(gym.Env):
                  nominal: CarParams = NOMINAL, render_mode: str | None = None,
                  movers: tuple[int, int] = (0, 0), mover_speed: tuple[float, float] = (0.08, 0.25),
                  collision_margin: float = 0.0, walkers: tuple[int, int] = (0, 0),
-                 walker_speed: tuple[float, float] = (0.10, 0.25)):
+                 walker_speed: tuple[float, float] = (0.10, 0.25), guard_penalty: float = 0.0):
         assert n_raw_beams % n_beams == 0, "n_raw_beams must be a multiple of n_beams"
         self.dr_mode = dr_mode
         self.course_cfg = course
@@ -78,6 +81,13 @@ class LegoCarEnv(gym.Env):
         self.collision_margin = float(collision_margin)
         self.n_walkers = (int(walkers[0]), int(walkers[1]))
         self.walker_speed = (float(walker_speed[0]), float(walker_speed[1]))
+        self.guard_penalty = float(guard_penalty)
+        self._guard = None
+        if self.guard_penalty > 0:
+            from dataclasses import replace as _replace
+            from .guard import REAL_CAR, FrontGuard
+            # the car's guard as car_loop.py runs it (believed geometry = nominal), looking only as far as it slows
+            self._guard = FrontGuard(nominal, _replace(REAL_CAR, look_m=REAL_CAR.slow_m + 0.02))
         self.control_dt = self.n_sub * physics_dt
         self.movers: list = []
         self._t = 0.0
@@ -220,6 +230,13 @@ class LegoCarEnv(gym.Env):
     def step(self, action):
         a = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         prev_steer = self._hist[-1][0]
+        guard_pen = 0.0
+        if self._guard is not None:
+            # the free path the car's guard would see for this steering on the scan the policy just got:
+            # under slow_m it slows the car, under stop_m it stops it (legocar/guard.py, REAL_CAR)
+            slow = self._guard.cfg.slow_m
+            d = self._guard.path_distance(self._raw_offsets, self._last_raw, float(a[0]))
+            guard_pen = self.guard_penalty * min(max((slow - d) / slow, 0.0), 1.0)
         if self._fs is None:
             self.car.send(a[0], self.throttle_pct(a[1]))
         else:
@@ -242,7 +259,7 @@ class LegoCarEnv(gym.Env):
 
         collided = self._collided()
         success = s >= self.course.length - 0.2
-        reward = self.rcfg.progress * ds + self.rcfg.steer_change * abs(a[0] - prev_steer)
+        reward = self.rcfg.progress * ds + self.rcfg.steer_change * abs(a[0] - prev_steer) - guard_pen
         if collided:
             reward += self.rcfg.collision
         elif success:
@@ -252,6 +269,8 @@ class LegoCarEnv(gym.Env):
 
         obs = self._obs()
         info = self._info(collided=collided, success=success)
+        if self._guard is not None:
+            info["guard_pen"] = guard_pen
         if self.render_mode == "human":
             self.render()
         return obs, float(reward), terminated, truncated, info
