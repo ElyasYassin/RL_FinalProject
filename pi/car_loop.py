@@ -11,8 +11,8 @@ legocar/guard.py, the same code the 2D and Isaac evaluations ran. Safety:
 Writes logs/<time>_<policy>.npz (per step: time, raw action, command sent, guard state, path distance,
 hub telemetry) and, with --save-scans, every raw scan too (data/ material for T4).
 
-Not measured yet on this car: the forward angle of the lidar (FORWARD_DEG = 137, INTERFACES.md),
-what the hub does with "b030" (reverse, used by --guard recover), and the steering scale of "l100".
+FORWARD_DEG = 0 measured on this build (T4, data/lidar_forward/): forward is raw 0, left raw 270. A part of
+the car shows up 5-7 cm away at raw 126-140 (behind the lidar, right): --ignore-sector 120-142 hides it.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from legocar.deploy import ObsBuilder, OnnxPolicy, raw_to_car_angles, to_command
 from legocar.guard import FrontGuard, RecoveryGuard  # noqa: E402
 from lidar import Lidar, resample  # noqa: E402
 
-FORWARD_DEG = 137.0
+FORWARD_DEG = 0.0      # raw lidar angle of the nose, measured 2026-12-06 (data/lidar_forward/); was 137, a placeholder
 EXTRA_COLS = ("front_dps", "yaw_rate_dps", "heading_deg", "battery_mv", "power_pct", "hub_ms")   # new hub program
 STATE_CODE = {"go": 0, "slow": 1, "assist": 2, "wait": 3, "around": 4, "back": 5, "stop": 6, "watchdog": 7}
 

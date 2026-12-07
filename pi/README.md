@@ -37,11 +37,22 @@ Copy `legocar/`, `policies/` and `pi/` into one folder on the Pi (`~/legocar_rl`
 - `python3 pi/selftest.py`: obs + policy 0.9 ms, guard 10-11 ms, worst 12.9 ms per scan (3 policies).
 - Lidar: 10.0 Hz, about 500 points per revolution, 0 CRC errors in 15000 points, 0.1 % zero ranges.
 - `car_loop.py --dry-run`: 120 steps in 12 s, scan-to-command 25 ms on average.
-- **The lidar sees something 6-8 cm away over raw 110-140 deg**, which with FORWARD_DEG = 137
-  (coord/INTERFACES.md) is straight ahead and up to 25 deg to the left: the policy and the guard then
-  see a wall at 5 cm and the car never drives. Either a part of the car is in view there (then
-  `--ignore-sector 110-140`, and the policy is blind in that wedge), or the forward angle of this build
-  differs from 137 (T4: measure it with a box 30 cm in front of the nose). Not resolved yet.
+- **Forward is raw 0 deg on this build, and the angles run clockwise** (T4, `data/lidar_forward/`,
+  `pi/lidar_dump.py`). Car on the rack facing a wall about 19 cm ahead: a straight line at 0.20 m whose
+  normal is at raw 357-2 deg (line fits over three angle windows, 2.5-4.6 mm rms). A box put 15 cm
+  to the car's left: its face at 0.153 m with the normal at raw 268 deg, so left is raw 270 (clockwise,
+  as the datasheet and coord/INTERFACES.md say) and forward 358. `car_loop.py` now defaults to
+  `--forward-deg 0` (it was 137, a placeholder); the car's alignment to the wall and box was by eye,
+  so about +-3 deg.
+- With 137 the part of the car seen 5-7 cm away at raw 126-140 deg was straight ahead and the car
+  never drove. With 0 it is 126-140 deg clockwise from the nose, behind the lidar on the right, inside
+  the car's outline: the guard ignores it (it skips points inside the car), the policy does not (it
+  reads 5 cm in its rear-right sectors, which training never showed). `--ignore-sector 120-142` hides
+  it from both. What the part is has not been checked.
+- Dry run with forward 0 (`car_loop.py --dry-run --forward-deg 0`, box 15 cm left, wall 27 cm ahead):
+  the policy steers full right at 43 % power; the guard holds it in `wait` (wall too close ahead).
+- Range noise at 0.20 m (wall, 30 revolutions): median per-degree std 0.5 mm. Zero ranges: 0.43 % and
+  0.02 % of points in the two captures, almost all of them at raw 120-142 (the part of the car).
 
 - Hub on a rack, wheels in the air (`hub_test.py`, team's program): `l100` -> steering motor -111 deg
   (wheels to the left), `r100` -> +113, `l050` -> -59: `l100` is full lock and the scale is linear.
@@ -77,6 +88,6 @@ Copy `legocar/`, `policies/` and `pi/` into one folder on the Pi (`~/legocar_rl`
 
 ## Not measured yet
 
-- the forward angle of the lidar on this build (T4) and what sits 6-8 cm from it at raw 110-140 deg;
+- what part of the car the lidar sees 5-7 cm away at raw 126-140 deg (behind the lidar, on the right);
 - the wheel angle at full lock (only the motor angle is known);
 - speed on the floor against power and motor speed (needs a supervised floor run).

@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE))
 from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees, raw_to_car_angles, to_command  # noqa: E402
 from legocar.guard import RecoveryGuard  # noqa: E402
 
-FORWARD_DEG = 137.0          # STL-19P angle that points along the car's nose (coord/INTERFACES.md)
+FORWARD_DEG = 0.0            # STL-19P angle that points along the car's nose, measured (data/lidar_forward/)
 
 
 def corridor_scan(rng, n=450, width=1.0, box_at=0.8):
