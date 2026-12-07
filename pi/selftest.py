@@ -43,14 +43,14 @@ def main():
     scans = [corridor_scan(rng) for _ in range(50)]
     for f in sorted((HERE / "policies").glob("*.onnx")):
         pol = OnnxPolicy(str(f))
-        ob = ObsBuilder(include_speed=pol.include_speed, forward_deg=FORWARD_DEG)
+        ob = ObsBuilder(include_speed=pol.include_speed, forward_deg=FORWARD_DEG, n_beams=pol.n_beams)
         ob.reset()
         guard = RecoveryGuard()
         t_pol, t_guard = [], []
         for k in range(300):
             raw_deg, r = scans[k % len(scans)]
             t0 = time.perf_counter()
-            obs = ob.build(raw_deg, r, None)
+            obs = ob.build(raw_deg, r, 0.3 if pol.include_speed else None)   # with-speed policies: 0.3 m/s
             a = pol(obs)
             ob.record(a)
             t1 = time.perf_counter()
