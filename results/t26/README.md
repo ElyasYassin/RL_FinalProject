@@ -79,3 +79,30 @@ photo spot: out of 20, median seconds to get out, turn-arounds per run). No cont
 Here nothing beats T25: even the control run got worse in the room scenes, so more training on the mix moves
 away from T25's room behaviour, and the scenes change a lot from one checkpoint to the next. gp 1.5 at lr 3e-5
 is the closest (26/27 through the gap, 20/20 out of the photo spot, but 21-23 s instead of 9 s).
+
+## Round 2 (trained): the penalty with more seeds, checkpoints every 250k steps
+
+Commit 92080c9, from `ppo_t25_room` again, lr 3e-5, otherwise as round 1, plus `--save-every 250000`:
+
+    python scripts/train_policy.py $COMMON --lr 3e-5 --save-every 250000 --seed 1 --guard-penalty 1.5
+    python scripts/train_policy.py $COMMON --lr 3e-5 --save-every 250000 --seed 2 --guard-penalty 1.5
+    python scripts/train_policy.py $COMMON --lr 3e-5 --save-every 250000 --seed 0 --guard-penalty 3
+    python scripts/train_policy.py $COMMON --lr 3e-5 --save-every 250000 --seed 1 --guard-penalty 3
+
+Wall time 2724-2743 s each. Validation (39 % at the start): gp 1.5 seed 1 37-49 % (best at 2.7M), seed 2
+36-45 %, gp 3 seed 0 37-48 % (best at 3.0M), seed 1 36-47 %. Round 1's control stayed at 33-42 %, so the
+penalty does lift success on the training mix a little.
+
+Room scenes for all 48 checkpoints and each run's best and final (`r2_room_all_checkpoints.csv`, no contact
+anywhere): through the gap 14-26 of 27 (median 22), out of the photo spot 9-20 of 20 (median 18). T25's
+27/27 and 19/20 in 9 s is not reached. The models best on validation are among the worst here (gp 3 seed 0
+best: 17/27 and 14/20), so doing better on the training mix does not make the car better in these scenes.
+Best checkpoints by a room score (gap/27 + photo/20 - 0.1 x stops - 0.01 x median seconds; T25 scores 1.80):
+
+| checkpoint | gap through | stops | back-ups | photo out | median s | turn-arounds | score |
+|---|---|---|---|---|---|---|---|
+| gp 3 seed 1, 250k | 26/27 | 1.0 | 0.1 | 20/20 | 24 | 0.95 | 1.62 |
+| gp 1.5 seed 2, 500k | 24/27 | 1.8 | 0.9 | 20/20 | 10 | 0.30 | 1.61 |
+| gp 1.5 seed 1, 250k | 24/27 | 1.8 | 0.8 | 20/20 | 10 | 0.00 | 1.61 |
+| gp 3 seed 1, 3000k | 21/27 | 1.9 | 1.4 | 20/20 | 9 | 0.15 | 1.49 |
+| gp 3 seed 1, 1750k | 26/27 | 1.1 | 0.4 | 18/20 | 31 | 1.10 | 1.45 |
