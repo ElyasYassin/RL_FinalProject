@@ -95,7 +95,11 @@ def main():
         run(f"mkdir -p {base}/{sub} {base}/policies {base}/logs")
         for pat in pats:
             for f in sorted((ROOT / sub).glob(pat)):
-                sftp.put(str(f), f"{base}/{sub}/{f.name}")
+                # Unix line endings: a Windows checkout may have CRLF, which bash on the Pi refuses
+                with sftp.open(f"{base}/{sub}/{f.name}", "wb") as fh:
+                    fh.write(f.read_bytes().replace(b"
+", b"
+"))
                 n += 1
     print(f"{host}: copied {n} code files to {base}")
     if a.policy:
@@ -108,7 +112,9 @@ def main():
             fh.write(pol.name + "\n")
         print(f"policy {pol.name} copied and set as current")
     if a.install:
-        unit = (ROOT / "pi" / "legocar.service").read_text().replace("PI_USER", user)
+        unit = (ROOT / "pi" / "legocar.service").read_text().replace("
+", "
+").replace("PI_USER", user)
         with sftp.open(f"{base}/legocar.service.tmp", "w") as fh:
             fh.write(unit)
         code, out = run(f"cp {base}/legocar.service.tmp /etc/systemd/system/legocar.service", sudo=True)
