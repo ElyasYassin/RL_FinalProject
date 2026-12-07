@@ -127,3 +127,46 @@ To: elyas    1) Contract proposal (needs your OK): a policy option with 72 lidar
                 (writes `n_beams`). params.py untouched: the calibrated values live in `legocar/calib.py`.
 Needs reply: yes
 Blocking:    none
+
+## 2026-12-06 23:10 — T22 results (no gain over T21), T23 installed and used, guard and recovery tuned on the car
+Done:        - **T22 round 1, trained from scratch** (`jason/T22-fine-lidar`, training commit f8e4ca0; results fe17187,
+               `results/t22/README.md`): PPO 3M steps, `--dr all --collision-margin 0.03 --nominal real --course
+               train+narrow+tight --val-episodes 50`, speed in the obs; 72 slices seeds 0 and 1, 36 slices seed 0.
+               Held-out test, replay only (`scripts/eval_carts_2d.py --nominal real`, calibrated car, 100 episodes per
+               cell, TEST_SEED0, no carts, margin 0), success tight/narrow/train/real_a/real_b:
+               T8 49/72/75/100/91, **T21 56/82/82/100/100**, b72 s0 42/81/63/100/100, b72 s1 55/86/64/100/100,
+               b36 s0 46/89/65/100/100. 72 slices no better than 36; none beats T21.
+             - **T22 round 2, trained, continued from T21's best** (seeds 0-2, 3M steps, `--no-speed --movers 0 2
+               --walkers 0 2 --collision-margin 0.03 --nominal real --course train+narrow+hallway+tight --init`):
+               validation fell from 28 % (step 0 = T21) to 8-16 %; final checkpoints held-out 50/71/71/100/100,
+               38/74/70/16/100, 38/85/79/100/24. Worse than T21; not found out why (fresh reward normalization? carts
+               and walkers in 0.55-0.75 m corridors?). Commits 920874b, a9d8047. **T21 stays on the car.**
+             - **T23 done**: start-up service installed on the Pi with the T21 model (`python pi/push_to_pi.py --install
+               --host <Pi> <policy.onnx>`); Jason drove it with the hub button several times this evening. Known:
+               restarting the service while it is connected to the hub crashed bluetoothd (BlueZ 5.72, SEGV) 3 times;
+               systemd brings it back, but once the hub then needed a button press to be found again.
+             - **Car guard tuned for the real car** (`jason/T5-pi-loop`: 6aca951, 25676e1, 7819da9; `legocar/guard.py`
+               REAL_CAR, used by `pi/car_loop.py`; GuardConfig defaults unchanged, so Isaac/T18 results are unaffected):
+               the defaults were set for the old sim speed (0.52 m/s at 60 %; the car does 0.34), and in the first
+               service drive the guard was in charge 86 % of the time ("way too careful"). Now slow 0.22 / stop 0.10 /
+               way through 0.25 m; turn-around trigger 15 s / 0.30 m / 70 % with its own 0.40 m exit check. Then the
+               car got stuck between a spray can (8 cm ahead) and a canister (5 cm off its side) with 1.1 m free behind
+               (scans + Jason's photo, `data/real_runs/20261206_214558_*`): back-ups only tried full lock. Now they try
+               half lock / straight / the other way, after a back-up the policy needs 0.45 m on its way (else the
+               guard drives the freest arc first), the second back-up swings to the open side, and a wedged
+               turn-around backs out straight. 2D sim of that spot (20 runs): out 19 -> 20, median 26 -> 14 s.
+               120 sim courses (calibrated car, lidar noise): no contact before or after. Dead ends: 31/32 out.
+             - Measured on the car: full-lock curvature 1.79-1.87 1/m (radius 0.54-0.56 m) from IMU yaw rate / wheel
+               speed in 4 drives' turn-arounds; `params.py` says 1.68 (0.595 m).
+             - Seen in sim and on the car: the policy sometimes drives straight at a small object or at the wall
+               beside a gap with room to the side; the guard can only recover. 38 cm gap in a wall (2D sim, 27
+               starts): T21 + guard through 22-23/27, no contact.
+To: elyas    1) The 72-slice contract proposal (20:05) is withdrawn: no gain, we keep 36. Nothing to change in
+                INTERFACES.md.
+             2) In your paths, on my branches only: `scripts/eval_carts_2d.py --nominal` (T22); the `tight` and
+                course presets as said at 20:05.
+             3) FYI for params.py (contract): max_curvature measured 1.8 on carpet vs 1.68. Not changed; your call
+                if a retrain should use it. The 19:30 speed question is still open.
+Needs reply: yes (3, and the 19:30 speed question)
+Blocking:    none
+Next:        Watch the new recovery on the car. If the policy keeps missing gaps: train with gap-in-wall courses.
