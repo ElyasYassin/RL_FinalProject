@@ -9,3 +9,7 @@ isaac/out/
 
 # local secrets (Pi login etc.)
 .env
+isaac/assets/room_*.usd
+isaac/assets/textures/room_*.png
+isaac/assets/*_real_*
+isaac/exports/*_real_*
