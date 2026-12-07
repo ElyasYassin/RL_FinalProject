@@ -62,6 +62,8 @@ def main():
     ap.add_argument("--raw-beams", type=int, default=None, help="T22: simulated raw rays (default 180, 360 if n-beams > 36)")
     ap.add_argument("--nominal", choices=["nominal", "real"], default="nominal",
                     help="T22: centre of the randomization: params.NOMINAL, or calib.REAL_20261206 (measured on the car)")
+    ap.add_argument("--lr", type=float, default=None,
+                    help="T25: learning rate (default 3e-4, or the --init model's); lower for fine-tuning on a changed sim")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -95,6 +97,8 @@ def main():
         name += "_" + a.course.replace("+", "-")     # T21: e.g. _train-narrow-hallway (one preset per episode)
     if a.init:
         name += "_cont"
+    if a.lr:
+        name += f"_lr{a.lr:g}"
     out = Path(a.out) if a.out else ROOT / "runs" / name
     out.mkdir(parents=True, exist_ok=True)
     n_envs = a.n_envs or (8 if a.algo == "ppo" else 4)
@@ -115,11 +119,13 @@ def main():
 
     if a.init:
         from stable_baselines3 import PPO, SAC
-        model = {"ppo": PPO, "sac": SAC}[a.algo].load(a.init, env=env, device="cpu", tensorboard_log=str(out / "tb"))
+        custom = {"learning_rate": a.lr, "lr_schedule": (lambda _: a.lr)} if a.lr else None
+        model = {"ppo": PPO, "sac": SAC}[a.algo].load(a.init, env=env, device="cpu", tensorboard_log=str(out / "tb"),
+                                                       custom_objects=custom)
         model.set_random_seed(a.seed)
         assert model.observation_space.shape == env.observation_space.shape, "--init model has another observation length"
     else:
-        model = build(a.algo, env, a.seed, out)
+        model = build(a.algo, env, a.seed, out, lr=a.lr)
     t0 = time.time()
     cb = ValidationCallback(out, val_every, a.val_episodes, include_speed, a.course, env_kw, eval_at_start=bool(a.init))
     model.learn(total_timesteps=a.steps, callback=cb, tb_log_name="run", progress_bar=False)

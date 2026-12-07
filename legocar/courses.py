@@ -32,6 +32,10 @@ class CourseConfig:
     obstacle_spacing: float = 1.5                   # min arc distance between boxes, m
     min_gap: float = 0.40                           # free gap next to a box, m (car is 0.19 wide)
     max_heading_deg: float = 160.0                  # cap on accumulated turning, avoids spirals
+    # T25: gates, walls across the corridor with one opening (like a gap between two things in a room). Off by default.
+    gate_density: float = 0.0                       # gates per meter
+    gate_gap: tuple[float, float] = (0.32, 0.50)    # opening width, m (the car is 0.19 wide)
+    gate_spacing: float = 1.8                       # min arc distance between a gate and any other gate or box, m
 
 
 PRESETS = {
@@ -49,6 +53,16 @@ PRESETS = {
     # T20: a long hallway (wide, long straights, gentle bends, few boxes) for carts walking along it
     "hallway": CourseConfig(width=(1.0, 1.2), straight=(1.8, 3.0), arc_radius=(0.9, 1.5), arc_angle_deg=(30.0, 80.0),
                             length=(9.0, 12.0), obstacle_density=0.04),
+    # T25: like the room at home (2026-12-06 drives): open floor with many small things (cans 6-7 cm up to boxes) to
+    # weave between; the car drove straight at a can with room beside it.
+    "clutter": CourseConfig(width=(1.0, 1.6), straight=(0.8, 2.0), arc_radius=(0.8, 1.5), arc_angle_deg=(30.0, 90.0),
+                            length=(8.0, 12.0), obstacle_density=0.8, obstacle_size=(0.06, 0.20), obstacle_spacing=0.45,
+                            min_gap=0.30),
+    # T25: walls across the way with one opening 0.32-0.5 m wide (about twice the car's width) anywhere across the
+    # corridor; the car backed away from such openings at home.
+    "gates": CourseConfig(width=(0.8, 1.4), straight=(1.0, 2.5), arc_radius=(0.8, 1.5), arc_angle_deg=(30.0, 90.0),
+                          length=(8.0, 12.0), obstacle_density=0.15, obstacle_size=(0.06, 0.20), obstacle_spacing=1.0,
+                          min_gap=0.32, gate_density=0.35, gate_gap=(0.32, 0.50), gate_spacing=1.8),
 }
 
 
@@ -169,14 +183,36 @@ def _merge_collinear(segs: np.ndarray, tol: float = 1e-6) -> np.ndarray:
 
 def _obstacles(rng, cfg: CourseConfig, pts, s, heads, width):
     boxes, segs = [], []
-    n = rng.poisson(cfg.obstacle_density * s[-1])
     placed = []
     half = 0.5 * width
+    gates = []                            # T25: (s, ...) of each gate; boxes keep gate_spacing from them
+    if cfg.gate_density > 0:
+        ng = rng.poisson(cfg.gate_density * s[-1])
+        for _ in range(ng * 4):
+            if len(gates) >= ng:
+                break
+            s0 = rng.uniform(2.0, s[-1] - 1.5)
+            if any(abs(s0 - q) < cfg.gate_spacing for q in gates):
+                continue
+            g = rng.uniform(*cfg.gate_gap)
+            c = rng.uniform(-half + g / 2 + 0.02, half - g / 2 - 0.02)     # opening centre, across the corridor
+            i = int(np.searchsorted(s, s0))
+            th = heads[i]
+            nrm = np.array([-np.sin(th), np.cos(th)])
+            for lo, hi in ((c + g / 2, half + 0.02), (-half - 0.02, c - g / 2)):   # the two wall pieces
+                if hi - lo < 0.01:
+                    continue
+                m = pts[i] + 0.5 * (lo + hi) * nrm
+                box = (m[0], m[1], th, 0.05, hi - lo)
+                boxes.append(box)
+                segs.append(box_segments(*box))
+            gates.append(s0)
+    n = rng.poisson(cfg.obstacle_density * s[-1])
     for _ in range(n * 4):
-        if len(boxes) >= n:
+        if len(placed) >= n:
             break
         s0 = rng.uniform(1.5, s[-1] - 1.0)
-        if any(abs(s0 - q) < cfg.obstacle_spacing for q in placed):
+        if any(abs(s0 - q) < cfg.obstacle_spacing for q in placed) or any(abs(s0 - q) < cfg.gate_spacing for q in gates):
             continue
         sx, sy = rng.uniform(*cfg.obstacle_size, size=2)
         b = 0.5 * sy                      # half-extent across the corridor
