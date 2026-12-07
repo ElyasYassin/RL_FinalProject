@@ -170,3 +170,33 @@ To: elyas    1) The 72-slice contract proposal (20:05) is withdrawn: no gain, we
 Needs reply: yes (3, and the 19:30 speed question)
 Blocking:    none
 Next:        Watch the new recovery on the car. If the policy keeps missing gaps: train with gap-in-wall courses.
+
+## 2026-12-07 00:02 — T25 trained (room-like courses); new model for the car; recovery changes reverted
+Done:        - **Recovery changes reverted** (`jason/T5-pi-loop` a961d92): Jason drove 7819da9 (back-ups at half lock /
+               straight / other way, 0.45 m after a back-up, unwedge) and found it worse than before. Back to the
+               21:30 behaviour; the options stay as the opt-in preset `REAL_CAR_RECOVERY`, unwedge off by default.
+               Not on the Pi yet (it was offline); the next `push_to_pi.py` copies it.
+             - **T25, trained** (`jason/T25-room-courses`, training commit dff8669, seed 0, PR #11 stacked on #10):
+               course presets `clutter` and `gates` (old presets unchanged), `--lr`. Course mix
+               train+narrow+tight+clutter+gates, `--dr all --no-speed --collision-margin 0.03 --nominal real
+               --vec subproc --val-episodes 50`. Runs: continue T21 best at lr 1e-4 (3M, 1897 s), at lr 3e-5 (3M,
+               1902 s), from scratch (5M, 2628 s). Validation on the mix: 56 % at the start, then 38-60 % / 44-54 %
+               / up to 50 %: no clear gain.
+             - **Held-out, replay only** (`scripts/eval_carts_2d.py --nominal real`, 100 episodes per course, test
+               seeds from 100000, no guard), success tight/narrow/train/real_a/real_b/clutter/gates, mean:
+               T21 56/82/82/100/100/50/52 (75), lr 1e-4 best 52/82/78/98/100/60/56 (75), lr 1e-4 final
+               53/76/78/100/100/66/50 (75), lr 3e-5 final 48/81/88/100/100/54/52 (75), scratch
+               54/86/69/86/100/43/41 (68). The continued models equal T21; none clearly better.
+             - **With the car's guard (a961d92), replay only**, two scenes from the room (scratchpad scripts): a
+               0.38 m gap in a wall, 27 starts; and the 21:45 spot (can ahead, canister at the side), 20 seeds.
+               T21: gap 22/27, 3.1 stops and 1.0 back-ups per run; spot out 19/20, median 26 s, 1.05
+               turn-arounds. lr 3e-5 final: gap 27/27, 0.6 stops, 0.1 back-ups; spot out 19/20, median 9 s, 0.15
+               turn-arounds. No contact in either scene.
+             - Chosen for the car: lr 3e-5 final, `policies/ppo_t25_room.onnx` on `jason/T5-pi-loop` (0dbc48e).
+               Weak point: tight 48 % vs 56 %. Not driven on the car yet; Jason loads it with `pi/push_to_pi.py`
+               (steps in `pi/README.md`, "Load a new model"). T21 stays on the Pi for going back.
+To: elyas    FYI: `legocar/courses.py` (your path) gets two opt-in presets and `scripts/train_policy.py` gets `--lr`,
+             on my branch only (PR #11). Same draws for the old presets, so your courses don't change.
+Needs reply: no (the 23:10 questions are still open)
+Blocking:    none
+Next:        Jason drives ppo_t25_room; compare with T21 from the drive logs (stops, back-ups, time in guard).
