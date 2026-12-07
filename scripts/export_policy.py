@@ -25,9 +25,10 @@ from train.common import TEST_SEED0, git_commit, make_env  # noqa: E402
 from train.export import export_onnx  # noqa: E402
 
 
-def sample_obs(include_speed: bool, n: int = 200) -> np.ndarray:
+def sample_obs(include_speed: bool, n: int = 200, n_beams: int = 36, n_raw: int = 180) -> np.ndarray:
     """Real observations from rollouts with random actions, for checking the export."""
-    env = make_env("sensor", "train", include_speed).unwrapped
+    kw = {"n_beams": n_beams, "n_raw_beams": n_raw} if n_beams != 36 else {}
+    env = make_env("sensor", "train", include_speed, **kw).unwrapped
     obs, _ = env.reset(seed=TEST_SEED0 + 999)
     out = []
     for _ in range(n):
@@ -47,7 +48,8 @@ def export_run(run: Path, which: str, out_dir: Path) -> Path:
         "include_speed": cfg["include_speed"], "checkpoint": which,
         "training_steps": int(model.num_timesteps), "train_commit": cfg.get("commit"),
         "export_commit": git_commit(),
-        "obs_layout": "36 binned ranges / 3.0, " + ("speed m/s (clip 0..2), " if cfg["include_speed"] else "")
+        "n_beams": int(cfg.get("n_beams", 36)), "sim_nominal": cfg.get("nominal", "nominal"),
+        "obs_layout": f"{cfg.get('n_beams', 36)} binned ranges / 3.0, " + ("speed m/s (clip 0..2), " if cfg["include_speed"] else "")
                       + "last 3 actions [steer, throttle] oldest first",
         "action": "[steer, throttle] in [-1, 1]; steer +1 = full left; throttle_pct = 30 + (a+1)/2*30",
         "control_rate_hz": 10,
@@ -58,7 +60,8 @@ def export_run(run: Path, which: str, out_dir: Path) -> Path:
         meta["eval"] = {k: {kk: vv for kk, vv in v.items() if kk != "per_episode"} for k, v in e["results"].items()}
         meta["eval_command"] = e.get("command")
     path = out_dir / f"{cfg['name']}.onnx"
-    meta = export_onnx(model, path, meta, check_obs=sample_obs(cfg["include_speed"]))
+    meta = export_onnx(model, path, meta, check_obs=sample_obs(cfg["include_speed"], n_beams=int(cfg.get("n_beams", 36)),
+                                                                n_raw=int(cfg.get("n_raw_beams", 180))))
     print(f"{path}: {meta['size_bytes'] / 1024:.0f} KB, max |onnx - sb3| = {meta['onnx_check_max_abs_err']:.1e}")
     return path
 

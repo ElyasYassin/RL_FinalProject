@@ -1,0 +1,23 @@
+{
+  "name": "ppo_all_seed0_margin3cm_real_train-narrow-tight",
+  "algo": "ppo",
+  "dr_mode": "all",
+  "seed": 0,
+  "include_speed": true,
+  "checkpoint": "best",
+  "training_steps": 2300000,
+  "train_commit": "f8e4ca0",
+  "export_commit": "f8e4ca0-dirty",
+  "n_beams": 36,
+  "sim_nominal": "real",
+  "obs_layout": "36 binned ranges / 3.0, speed m/s (clip 0..2), last 3 actions [steer, throttle] oldest first",
+  "action": "[steer, throttle] in [-1, 1]; steer +1 = full left; throttle_pct = 30 + (a+1)/2*30",
+  "control_rate_hz": 10,
+  "format": "onnx",
+  "input": "obs",
+  "output": "action",
+  "obs_len": 43,
+  "action_len": 2,
+  "onnx_check_max_abs_err": 4.76837158203125e-07,
+  "size_bytes": 311786
+}

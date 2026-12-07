@@ -2,7 +2,8 @@
 
   python scripts/eval_carts_2d.py policies/*.onnx runs_export/*.onnx --episodes 50
 
-Same test courses for every policy (reset seeds 100_000+, NOMINAL car, no randomization). Each
+Same test courses for every policy (reset seeds 100_000+, NOMINAL car (or --nominal real: legocar/calib.py),
+no randomization). Each
 cell is <course>:<carts>:<margin>[:<walkers>]: carts = "lo-hi" carts per episode crossing the
 corridor (legocar/movers.py, peak speed 0.08-0.25 m/s), margin = extra clearance per side (m) that
 counts as touching, walkers = "lo-hi" carts walking along the corridor (T21; speed 0.10-0.25 m/s). Margin 0 is
@@ -29,7 +30,8 @@ DEFAULT_CELLS = ["train:0-0:0", "train:1-2:0", "train:0-0:0.03", "train:1-2:0.03
                  "real_a:1-1:0", "real_b:1-1:0", "real_a:1-1:0.03", "real_b:1-1:0.03"]
 
 
-def _cell(path: str, cell: str, episodes: int) -> dict:
+def _cell(path: str, cell: str, episodes: int, nominal: str = "nominal") -> dict:
+    from legocar.calib import NOMINALS
     from legocar.deploy import OnnxPolicy
     pol = OnnxPolicy(path)
     course, carts, margin, *walk = cell.split(":")
@@ -41,8 +43,11 @@ def _cell(path: str, cell: str, episodes: int) -> dict:
         wlo, whi = (int(v) for v in walk[0].split("-"))
         if whi > 0:
             kw |= {"walkers": (wlo, whi)}
-    r = run_episodes(lambda o: pol(o), episodes, course, include_speed=pol.include_speed, seed0=TEST_SEED0, env_kwargs=kw)
-    return {"policy": Path(path).stem, "cell": cell, "episodes": episodes, "success": round(r["success_rate"], 3),
+    if pol.n_beams != 36:                      # T22: 72-slice policies (raw rays as in training)
+        kw |= {"n_beams": pol.n_beams, "n_raw_beams": 360}
+    r = run_episodes(lambda o: pol(o), episodes, course, params=NOMINALS[nominal], include_speed=pol.include_speed,
+                     seed0=TEST_SEED0, env_kwargs=kw)
+    return {"policy": Path(path).stem, "cell": cell, "car": nominal, "episodes": episodes, "success": round(r["success_rate"], 3),
             "collision": round(r["collision_rate"], 3), "timeout": round(r["timeout_rate"], 3),
             "progress": round(r["mean_progress"], 3), "speed": round(r["mean_speed"], 3)}
 
@@ -53,12 +58,15 @@ def main():
     ap.add_argument("--episodes", type=int, default=50)
     ap.add_argument("--cells", nargs="+", default=DEFAULT_CELLS)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--nominal", choices=["nominal", "real"], default="nominal",
+                    help="T22: the car: params.NOMINAL, or calib.REAL_20261206 (measured on the car)")
     ap.add_argument("--csv", default=str(ROOT / "results" / "carts_2d_eval.csv"))
     a = ap.parse_args()
     files = sorted({f for g in a.onnx for f in glob.glob(g)})
     jobs = [(f, c) for f in files for c in a.cells]
     with ProcessPoolExecutor(a.workers) as ex:
-        rows = list(ex.map(_cell, [j[0] for j in jobs], [j[1] for j in jobs], [a.episodes] * len(jobs)))
+        rows = list(ex.map(_cell, [j[0] for j in jobs], [j[1] for j in jobs], [a.episodes] * len(jobs),
+                           [a.nominal] * len(jobs)))
     Path(a.csv).parent.mkdir(exist_ok=True)
     with open(a.csv, "w", newline="") as f:
         w = csv.DictWriter(f, list(rows[0]))

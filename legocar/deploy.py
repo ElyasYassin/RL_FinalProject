@@ -45,9 +45,10 @@ def car_to_raw_degrees(angles: np.ndarray, forward_deg: float) -> np.ndarray:
 class ObsBuilder:
     """Builds the observation vector of INTERFACES.md and keeps the action history."""
 
-    def __init__(self, include_speed: bool, forward_deg: float):
+    def __init__(self, include_speed: bool, forward_deg: float, n_beams: int = N_BEAMS):
         self.include_speed = include_speed
         self.forward_deg = forward_deg
+        self.n_beams = n_beams          # T22: 72 for policies trained with --n-beams 72 (OnnxPolicy.n_beams)
         self.reset()
 
     def reset(self):
@@ -56,7 +57,7 @@ class ObsBuilder:
     def build(self, raw_deg, ranges_m, speed_mps: float | None = None) -> np.ndarray:
         """raw_deg: STL-19P angles in degrees; ranges_m: meters (0 or NaN = no return)."""
         ang = raw_to_car_angles(raw_deg, self.forward_deg)
-        parts = [bin_scan(ang, ranges_m, N_BEAMS, MAX_RANGE) / MAX_RANGE]
+        parts = [bin_scan(ang, ranges_m, self.n_beams, MAX_RANGE) / MAX_RANGE]
         if self.include_speed:
             if speed_mps is None:
                 raise ValueError("this policy needs the measured speed (m/s)")
@@ -85,7 +86,8 @@ class OnnxPolicy:
         self.meta = json.loads(onnx_path.with_suffix(".json").read_text())
         self.include_speed = bool(self.meta["include_speed"])
         self.obs_len = int(self.meta["obs_len"])
-        expected = N_BEAMS + int(self.include_speed) + 2 * N_HIST
+        self.n_beams = int(self.meta.get("n_beams", N_BEAMS))       # T22; policies before it have 36
+        expected = self.n_beams + int(self.include_speed) + 2 * N_HIST
         if self.obs_len != expected:
             raise ValueError(f"{onnx_path.name}: obs_len {self.obs_len}, expected {expected}")
         self.sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])

@@ -61,11 +61,11 @@ class ValidationCallback(BaseCallback):
         self._evaluate()
 
 
-def build(algo: str, env, seed: int, out: Path):
+def build(algo: str, env, seed: int, out: Path, lr: float | None = None):
     tb = str(out / "tb")
     if algo == "ppo":
         return PPO("MlpPolicy", env, seed=seed, tensorboard_log=tb, device="cpu", verbose=0,
-                   n_steps=512, batch_size=1024, n_epochs=10, learning_rate=3e-4, gamma=0.99,
+                   n_steps=512, batch_size=1024, n_epochs=10, learning_rate=lr or 3e-4, gamma=0.99,
                    gae_lambda=0.95, clip_range=0.2, ent_coef=0.0, max_grad_norm=0.5,
                    policy_kwargs=dict(net_arch=dict(pi=[256, 256], vf=[256, 256]), log_std_init=-0.5,
                                       activation_fn=torch.nn.Tanh))
