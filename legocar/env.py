@@ -179,7 +179,11 @@ class LegoCarEnv(gym.Env):
             self.params = sample_params(self.np_random, self.dr_mode, self.nominal)
         self.faults: Faults = faults if faults is not None else NO_FAULTS
         self._fs = None
-        self.course = options.get("course") or generate_course(self.np_random, self.course_cfg)
+        cfg = self.course_cfg
+        if isinstance(cfg, str) and "+" in cfg:    # T21: "train+narrow+hallway" = one preset per episode, drawn here
+            names = cfg.split("+")
+            cfg = names[int(self.np_random.integers(len(names)))]
+        self.course = options.get("course") or generate_course(self.np_random, cfg)
         self._segs = self.course.segments
 
         # start near the beginning of the course, with small pose noise

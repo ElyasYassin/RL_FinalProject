@@ -1,0 +1,38 @@
+{
+  "algo": "ppo",
+  "dr": "all",
+  "seed": 2,
+  "steps": 3000000,
+  "n_envs": 8,
+  "course": "train+narrow+hallway",
+  "no_speed": true,
+  "val_every": 100000,
+  "val_episodes": 100,
+  "vec": "subproc",
+  "movers": [
+    0,
+    2
+  ],
+  "mover_speed": [
+    0.08,
+    0.25
+  ],
+  "collision_margin": 0.03,
+  "walkers": [
+    0,
+    2
+  ],
+  "walker_speed": [
+    0.1,
+    0.25
+  ],
+  "init": "runs/_init_round3/best.zip",
+  "out": "runs/round3_cont_seed2",
+  "name": "ppo_all_seed2_nospeed_carts_margin3cm_walkers_train-narrow-hallway_cont",
+  "include_speed": false,
+  "commit": "ca9df31",
+  "obs_len": 42,
+  "wall_s": 3407,
+  "best_val_success": 0.36,
+  "best_val_progress": 0.6326624241155049
+}
