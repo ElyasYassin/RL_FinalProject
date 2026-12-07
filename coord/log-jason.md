@@ -470,3 +470,42 @@ To: elyas    Your PR #3 was merged from Jason's account at his request (AGENTS.m
 Needs reply: no (the 23:10 questions are still open)
 Blocking:    none
 Next:        Jason drives ppo_t25_room. From now on, work branches start from main.
+
+## 2026-12-07 16:22 — T26 trained (guard-aware, 3 rounds); ppo_t25_room stays on the car; PR open
+Done:        - **T26, trained** (`jason/T26-guard-aware`, PR #12, commits 2a36690 / 92080c9 / 3706353 for training):
+               - `legocar/env.py` `guard_penalty` (opt-in, off by default): each step, the reward loses
+                 `gp x (1 - d/0.22)` when the free path d along the commanded arc, as the car's guard (REAL_CAR)
+                 sees it, is under 0.22 m.
+               - `scripts/train_policy.py` gets `--guard-penalty`, `--norm-warmup`, `--save-every` and `--tag`,
+                 and saves `vecnormalize.pkl`. With the warm-up, continued runs no longer drop at the start:
+                 reward normalization used to start at a return scale of 1 instead of about 10.
+               - 11 runs of 3M steps each, all continued from `ppo_t25_room`, all `--dr all --no-speed
+                 --collision-margin 0.03 --nominal real`:
+                 - round 1, seed 0, mix train+narrow+tight+clutter+gates: control; gp 0.5; gp 1.5; gp 1.5 at
+                   lr 1e-4;
+                 - round 2, lr 3e-5: gp 1.5 seeds 1 and 2; gp 3 seeds 0 and 1;
+                 - round 3, lr 3e-5, mix with gates and clutter counted twice: gp 1.5 seeds 3 and 4; control
+                   seed 3.
+             - **Scored, replay only:**
+               - held-out courses: `scripts/eval_carts_2d.py --nominal real`, 7 course types x 100 episodes,
+                 test seeds from 100000;
+               - room scenes with the car's guard and turn-around: new `pi/test_room_2d.py` (0.38 m gap, 27
+                 starts; the 21:45 photo spot, 20 seeds), on 88 models (checkpoints, best and final).
+             - **Results** (`results/t26/README.md`, CSVs alongside):
+               - Held-out: every T26 model is within about ±2 points of T25's 74.7 %. With the penalty, tight
+                 corridors reach about 57 % vs T25's 48 %.
+               - Room scenes: no T26 model beats `ppo_t25_room` (gap 27/27 with 0.6 stops; photo spot 19/20 in
+                 9 s). Every run, control included, gets worse in these scenes the longer it trains on the mix.
+                 Models that are best on validation are among the worst here.
+               - Weighting the room-like courses more (round 3) didn't help.
+             - **Recommendation:** keep `ppo_t25_room` on the car. Spare: `policies/ppo_t26_guard.onnx` (round 1
+               gp 1.5 lr 3e-5 final): gap 26/27 with 0.8 stops, photo spot 20/20 but in 21 s, tight 57 %. Not
+               on the Pi.
+             - Live map while driving (T27): built on `jason/T27-live-map-parked` (9dc75b4), then parked at
+               Jason's request. Not on main, not on the Pi.
+To: elyas    FYI: `legocar/env.py` and `scripts/train_policy.py` (your paths) get opt-in options only, on the
+             T26 branch (PR open). Fixed rollouts with the defaults hash the same as on main.
+Needs reply: no (the 23:10 questions are still open)
+Blocking:    none
+Next:        Jason drives ppo_t25_room. If it struggles in tight spots, try ppo_t26_guard. A sim score that
+             tracks the room scenes would help, since validation on the mix doesn't.
