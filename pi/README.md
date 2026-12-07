@@ -12,6 +12,9 @@ Runs on the car's Raspberry Pi 4B (Ubuntu 24.04, Python 3.12, user `amma`). Lida
 | `bench.py` | rack test over one BLE connection: telemetry, steering timing, latency (`--quick`: telemetry only) |
 | `hub_test.py`, `steer_timing.py`, `ble_latency.py` | the same tests one at a time (each new connection needs a press of the hub button) |
 | `drive_test.py` | rack test of the drive motors (wheels in the air): power steps, reverse, the 0.5 s watchdog |
+| `floor_speed.py` | straight runs at set powers: ground speed from the lidar against wheel speed |
+| `stall.py` | stall check and remembered phantom obstacles, used by `car_loop.py` |
+| `lidar_dump.py` | saves raw lidar revolutions (T4 data) |
 | `find_forward.py` | T4: finds the raw lidar angle of an object put in front of the nose (`capture`, then `compare`) |
 | `selftest.py` | times policy + guard on synthetic scans (no hardware) |
 | `ble_check.py` | connects to the hub and listens; `--wiggle` steers only (wheels off the ground) |
@@ -86,8 +89,21 @@ Copy `legocar/`, `policies/` and `pi/` into one folder on the Pi (`~/legocar_rl`
   exceed about 0.37 m/s even unloaded.
   - Watchdog: 0.47 s after the last command the hub reports power 0; the motor is under 10 % at 0.71 s.
 
+## On the floor (2026-12-06, data/real_runs/)
+
+- Three policy runs (`car_loop.py`, `ppo_all_seed0_nospeed`, guard `recover`), 8-20 s each, about 5 m in
+  all: the car drives down gaps and corridors 0.8 m wide and the guard slows, stops, backs up and drives
+  round at their ends. One contact: run 2 pushed for 2 s against something below the lidar's scan plane.
+- Since then `car_loop.py` has a stall check (`pi/stall.py`): power on but both drive motors still for
+  0.6 s -> a row of phantom points is remembered at that bumper (world coordinates from the rear motor
+  speed and the hub's heading) and added to every later scan, and RecoveryGuard backs up. Unit-tested
+  offline; on the car it has not fired yet (run 3 had no stall).
+- Speed on thick carpet (`floor_speed.py`): 30/45/60/80 % -> 0.17/0.26/0.34/0.43 m/s from the lidar,
+  the same from the wheels within 2 % (no slip). The sim's speed model (params.py) gives 0.21/0.37/0.52/0.72:
+  the real car is 60-80 % as fast. The hub's heading increases clockwise; yaw rate is positive turning left.
+
 ## Not measured yet
 
 - what part of the car the lidar sees 5-7 cm away at raw 126-140 deg (behind the lidar, on the right);
 - the wheel angle at full lock (only the motor angle is known);
-- speed on the floor against power and motor speed (needs a supervised floor run).
+- speed on a hard floor without steering (only carpet so far);

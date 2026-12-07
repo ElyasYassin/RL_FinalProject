@@ -1,0 +1,24 @@
+{
+  "policy": "/home/amma/legocar_rl/policies/ppo_all_seed0_nospeed.onnx",
+  "guard": "recover",
+  "dry_run": false,
+  "forward_deg": 0.0,
+  "ignore_sector": null,
+  "min_range": 0.03,
+  "max_throttle": 45.0,
+  "steps": 152,
+  "end": "time up",
+  "lidar_scans": 246,
+  "lidar_bad_crc": 0,
+  "states": {
+    "go": 24,
+    "slow": 71,
+    "assist": 6,
+    "wait": 26,
+    "back": 25
+  },
+  "scan_to_cmd_ms_mean": 36.4496597368439,
+  "hub_write_ms_mean": 1.9134079999984768,
+  "hub_data_msgs": 292,
+  "hub_battery_mv": 7937.0
+}

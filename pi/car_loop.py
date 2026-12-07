@@ -6,6 +6,8 @@
 Everything between the scan and the command is legocar/deploy.py (coord/INTERFACES.md) and
 legocar/guard.py, the same code the 2D and Isaac evaluations ran. Safety:
 - no new scan for 0.3 s -> stop command (watchdog); none for 1.5 s -> stop and quit;
+- power on but both drive motors still for 0.6 s (pi/stall.py) -> something the lidar can't see: a row of
+  phantom points is remembered at that bumper and added to every later scan, and RecoveryGuard backs up;
 - any exception, Ctrl-C, or the end of --seconds -> stop and straighten (twice), then disconnect;
 - --max-throttle caps the policy's 30-60 % (default 60, i.e. no cap).
 Writes logs/<time>_<policy>.npz (per step: time, raw action, command sent, guard state, path distance,
@@ -34,6 +36,7 @@ sys.path.insert(0, str(HERE))
 from legocar.deploy import ObsBuilder, OnnxPolicy, raw_to_car_angles, to_command  # noqa: E402
 from legocar.guard import FrontGuard, RecoveryGuard  # noqa: E402
 from lidar import Lidar, resample  # noqa: E402
+from stall import Odometry, StallCheck, StallMemory  # noqa: E402
 
 FORWARD_DEG = 0.0      # raw lidar angle of the nose, measured 2026-12-06 (data/lidar_forward/); was 137, a placeholder
 EXTRA_COLS = ("front_dps", "yaw_rate_dps", "heading_deg", "battery_mv", "power_pct", "hub_ms")   # new hub program
@@ -81,6 +84,10 @@ async def main(a):
         await hub.connect()
         await hub.start_program(timeout=a.ready_timeout)
         await hub.stop()
+    odo, stall_check = Odometry(), StallCheck()
+    stall_mem = StallMemory(forward_deg=a.forward_deg)
+    use_stall = hub is not None and not a.no_stall
+    n_stalls, last_thr = 0, 0.0
 
     rows, scans = [], []
     t0 = time.monotonic()
@@ -95,7 +102,8 @@ async def main(a):
                 if hub:
                     await hub.stop()
                 rows.append([now - t0, np.nan, np.nan, 0.0, 0.0, STATE_CODE["watchdog"], np.nan, np.nan, np.nan, 0.0]
-                            + [np.nan] * len(EXTRA_COLS))
+                            + [np.nan] * len(EXTRA_COLS) + [0, odo.x, odo.y, odo.yaw])
+                last_thr = 0.0
                 print(f"[car] {now - t0:6.2f}s watchdog: no scan for {now - t_last_scan:.2f} s -> stop", flush=True)
                 if now - t_last_scan > 1.5:
                     reason = "lidar lost"
@@ -103,7 +111,29 @@ async def main(a):
                 continue
             t_last_scan = now
             t_scan, raw_pts, r_pts = lid.latest()
-            raw_deg, r = resample(raw_pts, mask(raw_pts, r_pts, sectors, a.min_range))
+            r_pts = mask(raw_pts, r_pts, sectors, a.min_range)
+            stalled = 0
+            if use_stall:
+                odo.update(now, hub.speed_mps, hub.extra.get("heading_deg", np.nan))
+                stalled = stall_check(now, last_thr, hub.extra.get("power_pct", np.nan), hub.motor_dps,
+                                      hub.extra.get("front_dps", np.nan))
+                if stalled:
+                    n_stalls += 1
+                    stall_mem.add(odo, now, stalled)
+                    print(f"[car] {now - t0:6.2f}s STALL {'ahead' if stalled > 0 else 'behind'}: power on, wheels still "
+                          f"for {stall_check.hold_s} s; remembering an obstacle at the {'nose' if stalled > 0 else 'rear'}",
+                          flush=True)
+                    if isinstance(guard, RecoveryGuard):
+                        if stalled > 0 and guard.backups < guard.cfg.max_backups:
+                            guard.backups += 1
+                            guard.back_steer = 0.0
+                            guard._enter("back", now - t0)
+                        else:
+                            guard._enter("wait", now - t0)
+                pd, pr = stall_mem.raw_points(odo, now)
+                if len(pd):
+                    raw_pts, r_pts = np.r_[raw_pts, pd], np.r_[r_pts, pr]
+            raw_deg, r = resample(raw_pts, r_pts)
             speed = hub.speed_mps if (hub and pol.include_speed) else (0.0 if pol.include_speed else None)
             obs = ob.build(raw_deg, r, speed)
             act = pol(obs)
@@ -115,10 +145,12 @@ async def main(a):
                 steer, thr, info = guard(steer, thr, raw_to_car_angles(raw_deg, a.forward_deg), r, now - t0)
             if hub:
                 await hub.drive(steer, thr)
+            last_thr = thr
             rows.append([now - t0, float(act[0]), float(act[1]), steer, thr, STATE_CODE.get(info["state"], -1),
                          float(info.get("d_path", np.inf)), hub.motor_dps if hub else np.nan,
                          hub.steer_deg if hub else np.nan, 1e3 * (time.monotonic() - t_scan)]
-                        + [hub.extra.get(k, np.nan) if hub else np.nan for k in EXTRA_COLS])
+                        + [hub.extra.get(k, np.nan) if hub else np.nan for k in EXTRA_COLS]
+                        + [stalled, odo.x, odo.y, odo.yaw])
             if a.save_scans:
                 scans.append((now - t0, raw_pts.astype(np.float32), r_pts.astype(np.float32)))
             if now - t0 - last_print >= a.print_every:
@@ -134,7 +166,7 @@ async def main(a):
             await hub.close()
         lid.stop()
         cols = ["t", "act_steer", "act_throttle", "cmd_steer", "cmd_throttle_pct", "guard_state", "d_path",
-                "hub_motor_dps", "hub_steer_deg", "scan_to_cmd_ms"] + ["hub_" + k for k in EXTRA_COLS]
+                "hub_motor_dps", "hub_steer_deg", "scan_to_cmd_ms"] + ["hub_" + k for k in EXTRA_COLS] + ["stall", "odo_x", "odo_y", "odo_yaw"]
         arr = np.array(rows, dtype=np.float64).reshape(-1, len(cols))
         extra = {}
         if scans:
@@ -144,7 +176,7 @@ async def main(a):
         np.savez(logdir / f"{name}.npz", log=arr, cols=np.array(cols), **extra)
         meta = {"policy": a.policy, "guard": a.guard, "dry_run": a.dry_run, "forward_deg": a.forward_deg,
                 "ignore_sector": a.ignore_sector, "min_range": a.min_range, "max_throttle": a.max_throttle,
-                "steps": len(rows), "end": reason, "lidar_scans": lid.n_scans, "lidar_bad_crc": lid.bad_crc,
+                "steps": len(rows), "end": reason, "stalls": n_stalls, "stall_check": bool(use_stall), "lidar_scans": lid.n_scans, "lidar_bad_crc": lid.bad_crc,
                 "states": {k: int(np.sum(arr[:, 5] == v)) for k, v in STATE_CODE.items() if np.any(arr[:, 5] == v)},
                 "scan_to_cmd_ms_mean": float(np.nanmean(arr[:, 9])) if len(arr) else None,
                 "hub_write_ms_mean": float(np.mean(hub.write_ms)) if hub and hub.write_ms else None,
@@ -171,5 +203,7 @@ if __name__ == "__main__":
                     help="write commands with response (~78 ms each, blocks the loop); default without (3 ms; resent every scan)")
     ap.add_argument("--print-every", type=float, default=0.5)
     ap.add_argument("--save-scans", action="store_true")
+    ap.add_argument("--no-stall", action="store_true",
+                    help="no stall check (pi/stall.py: power on but wheels still for 0.6 s -> obstacle at the bumper)")
     ap.add_argument("--logdir", default=str(ROOT / "logs"))
     asyncio.run(main(ap.parse_args()))
