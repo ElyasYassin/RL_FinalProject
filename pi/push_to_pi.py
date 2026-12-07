@@ -5,10 +5,11 @@ Runs on the PC.
     python pi/push_to_pi.py                           # code only; keeps the current policy
     python pi/push_to_pi.py --install                 # first time: also install and enable the start-up service
     python pi/push_to_pi.py --stop | --start | --status   # the service (stop it to run car_loop.py by hand)
+    ... --host <address>                              # the Pi's address, if it is not found by itself
 
 The service (pi/legocar.service -> pi/autodrive.sh) starts at boot, connects to the hub when it is on and waits:
 nothing moves until the hub button is pressed; pressing it again stops the car. Logs in with Pi_USER /
-Pi_Password from the repo's .env (git-ignored, never printed); host: Pi_HOST from .env, else <Pi_USER>.local,
+Pi_Password from the repo's .env (git-ignored, never printed); host: --host, else Pi_HOST from .env, else <Pi_USER>.local,
 else the Pi's own hotspot 10.42.0.1. Needs paramiko.
 """
 import argparse
@@ -47,12 +48,13 @@ def main():
     g.add_argument("--stop", action="store_true")
     g.add_argument("--start", action="store_true")
     g.add_argument("--status", action="store_true")
+    ap.add_argument("--host", help="the Pi's address (else Pi_HOST from .env, <Pi_USER>.local, 10.42.0.1)")
     a = ap.parse_args()
 
     import paramiko
     env = read_env()
     user, pw = env["pi_user"], env["pi_password"]
-    hosts = [h for h in (env.get("pi_host"), f"{user}.local", "10.42.0.1") if h]
+    hosts = [h for h in (a.host, env.get("pi_host"), f"{user}.local", "10.42.0.1") if h]
     host = None
     for h in hosts:
         try:
@@ -62,7 +64,7 @@ def main():
         except OSError:
             pass
     if host is None:
-        sys.exit("Pi not reachable (tried Pi_HOST from .env, <user>.local, 10.42.0.1)")
+        sys.exit(f"Pi not reachable (tried {len(hosts)} addresses: --host, Pi_HOST from .env, <user>.local, 10.42.0.1)")
     c = paramiko.SSHClient()
     c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     c.connect(host, username=user, password=pw, timeout=10, allow_agent=False, look_for_keys=False)

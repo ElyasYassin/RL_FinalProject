@@ -100,6 +100,10 @@ On the PC, from the repo (needs the `.env` with the Pi login, and `paramiko`):
     python pi/push_to_pi.py --status                         # is it running, which model, last log lines
     python pi/push_to_pi.py --stop                           # before running car_loop.py by hand; --start after
 
+It finds the Pi at `Pi_HOST` in `.env`, else `<Pi_USER>.local`, else the Pi's hotspot 10.42.0.1. If none
+answers (Windows often cannot resolve `.local` names), add `--host <the Pi's address>` (from the router's
+device list) or put `Pi_HOST=<address>` in `.env`.
+
 On the car: switch the Pi and the hub on and wait about 15 s (the Pi boots, the service connects to the hub).
 **Press the hub button to drive; press it again to stop.** Nothing moves before the press. The service drives
 with the model named in `policies/current.txt` (push_to_pi.py writes it), guard `recover`, stall check and
