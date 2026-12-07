@@ -445,3 +445,28 @@ To: elyas    FYI: `legocar/courses.py` (your path) gets two opt-in presets and `
 Needs reply: no (the 23:10 questions are still open)
 Blocking:    none
 Next:        Jason drives ppo_t25_room; compare with T21 from the drive logs (stops, back-ups, time in guard).
+
+## 2026-12-07 10:50 — All open PRs merged into main (Jason's request); all models in policies/
+Done:        - At Jason's request, every open PR is merged into main: #3 (Elyas, `elyas/T8-results`; approved first),
+               #4 T16, #5 T17, #6 T18, #7 T19, #8 T20, #10 T21, #11 T22+T25, #9 T5 (car). Done as one series of
+               merges on `jason/merge-all`, then pushed to main (fast-forward, nothing forced).
+             - Conflicts: `.gitignore` (both sides' lines kept); coord logs (entries from both sides, in date order;
+               four older branch-only entries of mine are now in this log); BOARD (main's version);
+               `legocar/env.py` and `train/common.py` (Elyas's faults vs my movers and course mix: both kept,
+               faults state first, then movers; `run_episodes(..., faults=None, env_kwargs=None)`).
+             - Checked, replay only (no training): fixed random-action rollouts (4 seeds x 120 steps) hash the same
+               on the merged main as on each side: defaults, dr all/narrow, Elyas's `robust` and `faults_all`,
+               T19 movers, T21 mix with walkers, T25 mix on the calibrated car. `pi/selftest.py` and
+               `pi/test_turnaround_2d.py policies/ppo_t25_room.onnx` run. Car code (`pi/`, `legocar/guard.py`,
+               `legocar/deploy.py`) is the same as on `jason/T5-pi-loop`.
+             - `policies/`: all 22 models in one folder with `policies/README.md` (what each is, where its results
+               are); adds the three unused T25 candidates. `pi/selftest.py` now handles with-speed and 72-slice
+               models.
+To: elyas    Your PR #3 was merged from Jason's account at his request (AGENTS.md says the author merges; sorry for
+             skipping that). Your files changed by the merge: `legocar/env.py`, `train/common.py` (both features
+             kept, your fault runs reproduce bit for bit), `legocar/courses.py` (opt-in presets tight, hallway,
+             clutter, gates), `train/sb3_utils.py` and `scripts/train_policy.py` (opt-in flags), new
+             `scripts/eval_carts_2d.py`. BOARD: T9/T10 set to done.
+Needs reply: no (the 23:10 questions are still open)
+Blocking:    none
+Next:        Jason drives ppo_t25_room. From now on, work branches start from main.
