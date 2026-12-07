@@ -64,6 +64,13 @@ def main():
                     help="T22: centre of the randomization: params.NOMINAL, or calib.REAL_20261206 (measured on the car)")
     ap.add_argument("--lr", type=float, default=None,
                     help="T25: learning rate (default 3e-4, or the --init model's); lower for fine-tuning on a changed sim")
+    ap.add_argument("--guard-penalty", type=float, default=0.0,
+                    help="T26: reward penalty (per step, up to this much) when the car's guard would slow or stop the "
+                         "commanded steering (legocar/env.py guard_penalty); default off")
+    ap.add_argument("--norm-warmup", type=int, default=0,
+                    help="T26: with --init, run the loaded policy this many env steps (all envs together) to fill the "
+                         "reward normalization before learning, unless vecnormalize.pkl sits next to the --init model")
+    ap.add_argument("--tag", default="", help="T26: appended to the run name")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -95,10 +102,14 @@ def main():
         name += f"_{a.nominal}"
     if a.course != "train":
         name += "_" + a.course.replace("+", "-")     # T21: e.g. _train-narrow-hallway (one preset per episode)
+    if a.guard_penalty > 0:
+        env_kw["guard_penalty"] = a.guard_penalty
+        name += f"_gp{a.guard_penalty:g}"
     if a.init:
         name += "_cont"
     if a.lr:
         name += f"_lr{a.lr:g}"
+    name += a.tag
     out = Path(a.out) if a.out else ROOT / "runs" / name
     out.mkdir(parents=True, exist_ok=True)
     n_envs = a.n_envs or (8 if a.algo == "ppo" else 4)
@@ -124,12 +135,24 @@ def main():
                                                        custom_objects=custom)
         model.set_random_seed(a.seed)
         assert model.observation_space.shape == env.observation_space.shape, "--init model has another observation length"
+        saved = Path(a.init).parent / "vecnormalize.pkl"
+        if saved.exists():                     # T26: the reward scale the model was trained with
+            env.ret_rms = VecNormalize.load(str(saved), env.venv).ret_rms
+            print(f"reward normalization from {saved}", flush=True)
+        elif a.norm_warmup > 0:                # T26: fill it by running the loaded policy (no learning)
+            obs = env.reset()
+            for _ in range(max(1, a.norm_warmup // n_envs)):
+                act, _ = model.predict(obs, deterministic=False)
+                obs, _, _, _ = env.step(act)
+            print(f"reward normalization warmed up over {a.norm_warmup} steps: return std "
+                  f"{float(env.ret_rms.var) ** 0.5:.3f}", flush=True)
     else:
         model = build(a.algo, env, a.seed, out, lr=a.lr)
     t0 = time.time()
     cb = ValidationCallback(out, val_every, a.val_episodes, include_speed, a.course, env_kw, eval_at_start=bool(a.init))
     model.learn(total_timesteps=a.steps, callback=cb, tb_log_name="run", progress_bar=False)
     model.save(out / "final.zip")
+    env.save(str(out / "vecnormalize.pkl"))     # T26: reward normalization, for a later --init
     cfg |= {"wall_s": round(time.time() - t0), "best_val_success": cb.best[0], "best_val_progress": cb.best[1]}
     (out / "config.json").write_text(json.dumps(cfg, indent=2))
     env.close()
