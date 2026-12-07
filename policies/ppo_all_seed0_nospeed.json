@@ -1,0 +1,128 @@
+{
+  "name": "ppo_all_seed0_nospeed",
+  "algo": "ppo",
+  "dr_mode": "all",
+  "seed": 0,
+  "include_speed": false,
+  "checkpoint": "best",
+  "training_steps": 2000000,
+  "train_commit": "9014a08",
+  "export_commit": "39e9a7d",
+  "obs_layout": "36 binned ranges / 3.0, last 3 actions [steer, throttle] oldest first",
+  "action": "[steer, throttle] in [-1, 1]; steer +1 = full left; throttle_pct = 30 + (a+1)/2*30",
+  "control_rate_hz": 10,
+  "eval": {
+    "train:nominal": {
+      "episodes": 50,
+      "success_rate": 0.74,
+      "collision_rate": 0.26,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.840233933445601,
+      "mean_speed": 0.501870924192287
+    },
+    "empty:nominal": {
+      "episodes": 50,
+      "success_rate": 1.0,
+      "collision_rate": 0.0,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9849517581080023,
+      "mean_speed": 0.5127510201155338
+    },
+    "narrow:nominal": {
+      "episodes": 50,
+      "success_rate": 0.68,
+      "collision_rate": 0.32,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8957226397303496,
+      "mean_speed": 0.49077107078810106
+    },
+    "train:latency_100ms": {
+      "episodes": 50,
+      "success_rate": 0.76,
+      "collision_rate": 0.24,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8389943519200165,
+      "mean_speed": 0.49927630368650233
+    },
+    "train:latency_150ms": {
+      "episodes": 50,
+      "success_rate": 0.72,
+      "collision_rate": 0.28,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8239829040724581,
+      "mean_speed": 0.4942423950280142
+    },
+    "train:weak_motor": {
+      "episodes": 50,
+      "success_rate": 0.7,
+      "collision_rate": 0.3,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8088012551093986,
+      "mean_speed": 0.3999528364748248
+    },
+    "train:slow_steer": {
+      "episodes": 50,
+      "success_rate": 0.8,
+      "collision_rate": 0.2,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8791997080646068,
+      "mean_speed": 0.5028614904634666
+    },
+    "train:lidar_noisy": {
+      "episodes": 50,
+      "success_rate": 0.72,
+      "collision_rate": 0.28,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8418358897354117,
+      "mean_speed": 0.505315397483451
+    },
+    "train:combined": {
+      "episodes": 50,
+      "success_rate": 0.72,
+      "collision_rate": 0.28,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.8279133077828555,
+      "mean_speed": 0.42325223026916803
+    },
+    "real_a:nominal": {
+      "episodes": 50,
+      "success_rate": 1.0,
+      "collision_rate": 0.0,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9732982929618883,
+      "mean_speed": 0.4975191735080102
+    },
+    "real_b:nominal": {
+      "episodes": 50,
+      "success_rate": 0.96,
+      "collision_rate": 0.04,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.937305302763386,
+      "mean_speed": 0.49320313245417347
+    },
+    "real_a:combined": {
+      "episodes": 50,
+      "success_rate": 1.0,
+      "collision_rate": 0.0,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9728885334368644,
+      "mean_speed": 0.41816268054692224
+    },
+    "real_b:combined": {
+      "episodes": 50,
+      "success_rate": 0.98,
+      "collision_rate": 0.02,
+      "timeout_rate": 0.0,
+      "mean_progress": 0.9496748669242819,
+      "mean_speed": 0.41303428744510096
+    }
+  },
+  "eval_command": "python scripts/eval_policy.py runs/ppo_all_seed0 runs/ppo_all_seed0_nospeed runs/ppo_dynamics_seed0 runs/ppo_dynamics_seed0_nospeed runs/ppo_none_seed0_nospeed runs/ppo_sensor_seed0_nospeed --ftg --episodes 50 --workers 10",
+  "format": "onnx",
+  "input": "obs",
+  "output": "action",
+  "obs_len": 42,
+  "action_len": 2,
+  "onnx_check_max_abs_err": 4.76837158203125e-07,
+  "size_bytes": 310762
+}

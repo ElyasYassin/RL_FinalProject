@@ -10,6 +10,7 @@ from gymnasium import spaces
 
 from .courses import Course, CourseConfig, generate_course
 from .dynamics import CarModel
+from .faults import NO_FAULTS, Faults, FaultState, sample_robust
 from .geometry import cull_segments, raycast, rect_corners, rect_hits_segments
 from .obs import bin_scan
 from .params import NOMINAL, CarParams, sample_params
@@ -32,6 +33,7 @@ class LegoCarEnv(gym.Env):
     reset(options=...) accepts:
       "params": CarParams to use instead of sampling (for fixed or shifted evaluation)
       "course": a Course to use instead of generating one
+      "faults": Faults to inject (legocar/faults.py); dr_mode "robust" samples them
     """
 
     metadata = {"render_modes": ["rgb_array", "human"], "render_fps": 10}
@@ -95,6 +97,8 @@ class LegoCarEnv(gym.Env):
         r = np.where(r < p.lidar_min_range, 0.0, r)          # too close reads invalid, as on the sensor
         if p.lidar_dropout > 0:
             r = np.where(self.np_random.random(r.shape) < p.lidar_dropout, 0.0, r)
+        if self._fs is not None:
+            r = self._fs.scan(r, world)
         # the policy believes beams point along _raw_offsets (mount yaw error is unknown to it)
         self._last_raw = r          # raw ranges at _raw_offsets, as the sensor would report them
         return bin_scan(self._raw_offsets, r, self.n_beams, self.obs_max_range)
@@ -112,7 +116,12 @@ class LegoCarEnv(gym.Env):
         return rect_hits_segments(self._footprint(), near)
 
     def _obs(self) -> np.ndarray:
-        self._last_scan = self._scan()
+        if self._fs is not None and self._fs.stale():
+            self._last_scan = self._fs.last_scan          # missed scan: the previous one is reused
+        else:
+            self._last_scan = self._scan()
+            if self._fs is not None:
+                self._fs.last_scan = self._last_scan
         parts = [self._last_scan / self.obs_max_range]
         if self.include_speed:
             v = self.car.v + self.np_random.normal(0.0, self.params.speed_obs_noise) if self.params.speed_obs_noise > 0 else self.car.v
@@ -124,7 +133,16 @@ class LegoCarEnv(gym.Env):
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         super().reset(seed=seed)
         options = options or {}
-        self.params = options.get("params") or sample_params(self.np_random, self.dr_mode, self.nominal)
+        faults = options.get("faults")
+        if options.get("params") is not None:
+            self.params = options["params"]
+        elif self.dr_mode == "robust":
+            self.params, sampled = sample_robust(self.np_random, self.nominal)
+            faults = faults if faults is not None else sampled
+        else:
+            self.params = sample_params(self.np_random, self.dr_mode, self.nominal)
+        self.faults: Faults = faults if faults is not None else NO_FAULTS
+        self._fs = None
         self.course = options.get("course") or generate_course(self.np_random, self.course_cfg)
         self._segs = self.course.segments
 
@@ -135,6 +153,8 @@ class LegoCarEnv(gym.Env):
         xy = self.course.centerline[i0] + n * self.np_random.uniform(-0.1, 0.1) * self.course.width
         self.car = CarModel(self.params, self.np_random)
         self.car.reset(xy[0], xy[1], th0)
+        # created after the course and pose draws, so fault-free episodes use the RNG as before
+        self._fs = FaultState(self.faults, self.np_random) if self.faults.any else None
 
         self._idx, self._s, _ = self.course.project(xy)
         self._s_max = self._s
@@ -146,9 +166,16 @@ class LegoCarEnv(gym.Env):
     def step(self, action):
         a = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         prev_steer = self._hist[-1][0]
-        self.car.send(a[0], self.throttle_pct(a[1]))
+        if self._fs is None:
+            self.car.send(a[0], self.throttle_pct(a[1]))
+        else:
+            cmd = self._fs.command(float(a[0]), self.throttle_pct(a[1]), self.car.v)
+            if cmd is not None:
+                self.car.send(*cmd)
         for _ in range(self.n_sub):
             self.car.step(self.physics_dt)
+            if self._fs is not None:
+                self._fs.physics(self.car, self.physics_dt)
         self._steps += 1
         self._hist = self._hist[1:] + [[float(a[0]), float(a[1])]]
 

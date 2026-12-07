@@ -13,9 +13,9 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason | doing | PR #9 (`jason/T5-pi-loop`, stacked on #6) | Loop, hub program and rack tests done; forward angle set (T4); car not driven yet |
 | T6 | Run `legocar/ftg.py` on the real car (baseline) | Jason *(proposed)* | todo | | Same code as the sim baseline |
 | T7 | PPO/SAC training script (Stable-Baselines3) | Elyas | review | `elyas/T7-train` | Supports 43 (speed) and 42 (`--no-speed`). Pilot PPO: 57–67% val success at 1M steps |
-| T8 | Training runs: PPO × {none, sensor, dynamics} × 3 seeds; SAC × none × 3 seeds | Elyas | doing | | Tier A (car candidates, seed 0) running since 11:45 Sat; tier B overnight | Sat Dec 5 |
-| T9 | Held-out sim evaluation, nominal and shifted parameters | Elyas | doing | `elyas/T7-train` | Script ready; FTG baseline done (42% nominal, 50 test courses) | Fallback transfer result |
-| T10 | Export policies to `policies/` in the agreed format | Elyas | doing | `elyas/T7-train` | Exporter ready and verified; waits on T8 | Format in INTERFACES.md |
+| T8 | Training runs: PPO × {none, sensor, dynamics} × 3 seeds; SAC × none × 3 seeds | Elyas | review | | done: 36 runs (PPO x 5 conditions x 3 seeds, SAC x 5 x 3, with-speed) |  Sat Dec 5 |
+| T9 | Held-out sim evaluation, nominal and shifted parameters | Elyas | review | `elyas/T8-results` | done: results/car_candidates.md, summary_*.csv, figures | Fallback transfer result |
+| T10 | Export policies to `policies/` in the agreed format | Elyas | review | `elyas/T8-results` | done: 12 policies in policies/; ONNX Pi-path check passes | Format in INTERFACES.md |
 | T11 | Real-car test day: 1–2 courses, 5–10 trials per policy plus FTG | both | todo | | Sun Dec 6 |
 | T12 | Report, demo video, slides | both | todo | | Mon–Tue Dec 7–8 |
 | T13 | Design real-car courses A and B (build sheet) | Elyas | done | `0892e83` | `data/courses/README.md` |
