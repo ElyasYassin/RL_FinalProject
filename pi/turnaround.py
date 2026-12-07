@@ -2,14 +2,16 @@
 
 The policies were trained on courses that always go on, and RecoveryGuard only backs up a few times and
 then waits ("stuck"). For long runs in a room the car has to leave a dead end by itself. TurnAround watches
-for one: the guard says "stuck", or over the last trigger_s the car got less than min_progress_m from where
-it was while the guard was stopping, backing up or driving round most of the time. Then it turns the car
+for one: the guard says "stuck", or over the last trigger_s (15 s) the car got less than min_progress_m
+(0.30 m) from where it was while the guard was stopping, backing up or driving round busy_frac (70 %) of the
+time. That rule was 10 s / 0.35 m / 60 % until the second long drive (2026-12-06 21:15), where it turned the
+car round twice while it was working its way slowly through clutter. Then it turns the car
 with legs of at most leg_m (back up with full lock one way, drive forward with full lock the other way, so
 both legs turn the car the same way), each leg ending early where the guard's path check (lidar, the
 car's outline plus 2 cm a side) sees something within end_m (8 cm: at 30 % the car moves ~0.17 m/s on
 carpet and needs about 5 cm to stop, counting the scan, BLE and braking), or on a stall. Before each leg it stands still for
 settle_s so the steering reaches full lock first (lock to lock 0.36 s on the car). It turns towards the
-side with more room. Done when it has turned target_deg and the way straight ahead is free for route_m;
+side with more room. Done when it has turned target_deg and the way straight ahead is free for exit_m (0.40 m);
 it gives up after max_s or 1.5 x target_deg and lets the guard wait. A leg switches only if the other way
 has room (otherwise it keeps on the current leg while that has room); with both ways blocked it holds still
 and gives up after blocked_s ("blocked"). `fails` counts turns in a row that did not finish: car_loop.py ends
@@ -34,13 +36,14 @@ def _wrap(a: float) -> float:
 
 class TurnAround:
     def __init__(self, guard, leg_m: float = 0.30, target_deg: float = 150.0, max_s: float = 45.0,
-                 trigger_s: float = 10.0, min_progress_m: float = 0.35, busy_frac: float = 0.6,
+                 trigger_s: float = 15.0, min_progress_m: float = 0.30, busy_frac: float = 0.7,
                  settle_s: float = 0.45, leg_s: float = 3.0, pct: float = 30.0, end_m: float = 0.08,
-                 blocked_s: float = 3.0):
+                 blocked_s: float = 3.0, exit_m: float = 0.40):
         self.g = guard
         self.leg_m, self.target, self.max_s = leg_m, math.radians(target_deg), max_s
         self.trigger_s, self.min_progress_m, self.busy_frac = trigger_s, min_progress_m, busy_frac
         self.settle_s, self.leg_s, self.pct, self.end_m, self.blocked_s = settle_s, leg_s, pct, end_m, blocked_s
+        self.exit_m = exit_m                # done needs this much free path straight ahead (its own, not the guard's route_m)
         self.fails = 0                     # turns in a row that did not finish ("gave up", "blocked")
         self.active = False
         self.hist: deque = deque()          # (t, x, y, busy)
@@ -86,11 +89,11 @@ class TurnAround:
 
     def step(self, t: float, x: float, y: float, yaw: float, angles, ranges):
         """(steer, throttle_pct, info) while turning; None once done (the policy and the guard take over)."""
-        g, c = self.g, self.g.cfg
+        g = self.g
         self.turned += _wrap(yaw - self.yaw_prev) * self.dir
         self.yaw_prev = yaw
         info = {"state": "turn", "reason": f"{math.degrees(self.turned):.0f} deg", "d_path": np.inf}
-        if self.turned >= self.target and g.path_distance(angles, ranges, 0.0) >= c.route_m:
+        if self.turned >= self.target and g.path_distance(angles, ranges, 0.0) >= self.exit_m:
             return self._finish(t, "turned")
         if t - self.t0 > self.max_s or self.turned > 1.5 * self.target:
             return self._finish(t, "gave up")

@@ -94,6 +94,16 @@ class GuardConfig:
     assist_steps: tuple = (0.15, 0.3, 0.45, 0.6)   # steering assist: try the policy's steer +- these
 
 
+# The real car (T23, 2026-12-06). It is slower than the speed model the defaults above were set for:
+# 0.34 m/s at 60 %, not 0.52 (floor runs, data/real_runs/; legocar/calib.py on T22). From full speed it stops
+# in about 9 cm counting 0.2 s of delay (scan age, Pi, BLE, up to one control period) and 2.6 m/s^2 of
+# braking; from 30 % (0.17 m/s) in about 4 cm. With the defaults the guard drove 86 % of the time in a first
+# drive through a cluttered room (median free path 0.24 m) and the car felt far too careful. 2D sim, calibrated
+# car, datasheet lidar noise, T21 policy, 30 courses each of tight/narrow/real_a/real_b: no contact with these
+# values or the defaults; guard in charge 25 % vs 30 % of the time on tight, 8 % vs 24 % on real_b.
+REAL_CAR = GuardConfig(slow_m=0.22, stop_m=0.10, resume_m=0.15, route_m=0.25)
+
+
 class FrontGuard:
     def __init__(self, params: CarParams = NOMINAL, cfg: GuardConfig = GuardConfig()):
         self.p, self.cfg = params, cfg

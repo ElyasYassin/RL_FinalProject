@@ -19,7 +19,7 @@ for p_ in (ROOT, ROOT / "pi", ROOT / "isaac"):
     sys.path.insert(0, str(p_))
 from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees, to_command
 from legocar.geometry import raycast, cull_segments
-from legocar.guard import RecoveryGuard, ReversibleCarModel
+from legocar.guard import REAL_CAR, RecoveryGuard, ReversibleCarModel
 from legocar.params import NOMINAL
 import footprint
 from turnaround import TurnAround
@@ -39,7 +39,7 @@ def run(policy_path, width, seconds=60, seed=0, y0=0.0, th0=0.0, verbose=False):
     car = ReversibleCarModel(p, np.random.default_rng(seed)); car.reset(0.0, y0, th0)
     segs = world(width)
     pol = OnnxPolicy(policy_path); ob = ObsBuilder(pol.include_speed, 0.0)
-    g = RecoveryGuard(p); ta = TurnAround(g)
+    g = RecoveryGuard(p, REAL_CAR); ta = TurnAround(g)
     x, y, th = car.pose; states = []; t_out = None; minx_after = None
     for k in range(int(seconds / 0.1)):
         t = k * 0.1
@@ -89,7 +89,7 @@ def run_boxed(policy_path, gap=0.05, seconds=60):
     hx, hy = p.length / 2 + gap, p.width / 2 + gap
     segs = np.array([[(-hx, -hy), (hx, -hy)], [(hx, -hy), (hx, hy)], [(hx, hy), (-hx, hy)], [(-hx, hy), (-hx, -hy)]], float)
     pol = OnnxPolicy(policy_path); ob = ObsBuilder(pol.include_speed, 0.0)
-    g = RecoveryGuard(p); ta = TurnAround(g)
+    g = RecoveryGuard(p, REAL_CAR); ta = TurnAround(g)
     x, y, th = car.pose; flips, last_st = 0, None
     for k in range(int(seconds / 0.1)):
         t = k * 0.1

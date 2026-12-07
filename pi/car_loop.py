@@ -37,7 +37,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 from legocar.deploy import ObsBuilder, OnnxPolicy, raw_to_car_angles, to_command  # noqa: E402
-from legocar.guard import FrontGuard, RecoveryGuard  # noqa: E402
+from dataclasses import replace  # noqa: E402
+
+from legocar.guard import REAL_CAR, FrontGuard, RecoveryGuard  # noqa: E402
 from lidar import Lidar, resample  # noqa: E402
 from stall import Odometry, StallCheck, StallMemory  # noqa: E402
 from turnaround import TurnAround  # noqa: E402
@@ -68,7 +70,8 @@ async def main(a):
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)   # kill -> clean stop
     pol = OnnxPolicy(a.policy)
     ob = ObsBuilder(include_speed=pol.include_speed, forward_deg=a.forward_deg, n_beams=pol.n_beams)
-    guard = {"none": None, "stop": FrontGuard(), "recover": RecoveryGuard()}[a.guard]
+    gcfg = replace(REAL_CAR, slow_m=a.slow_m, stop_m=a.stop_m, resume_m=a.resume_m, route_m=a.route_m)
+    guard = {"none": None, "stop": FrontGuard(cfg=gcfg), "recover": RecoveryGuard(cfg=gcfg)}[a.guard]
     sectors = parse_sectors(a.ignore_sector)
     logdir = Path(a.logdir)
     logdir.mkdir(parents=True, exist_ok=True)
@@ -222,7 +225,7 @@ async def main(a):
                      "scan_deg": np.array([s[1] for s in scans], dtype=object),
                      "scan_m": np.array([s[2] for s in scans], dtype=object)}
         np.savez(logdir / f"{name}.npz", log=arr, cols=np.array(cols), **extra)
-        meta = {"policy": a.policy, "guard": a.guard, "dry_run": a.dry_run, "forward_deg": a.forward_deg,
+        meta = {"policy": a.policy, "guard": a.guard, "guard_m": {k: getattr(gcfg, k) for k in ("slow_m", "stop_m", "resume_m", "route_m")}, "dry_run": a.dry_run, "forward_deg": a.forward_deg,
                 "ignore_sector": a.ignore_sector, "min_range": a.min_range, "max_throttle": a.max_throttle,
                 "steps": len(rows), "end": reason, "stalls": n_stalls, "stall_check": bool(use_stall),
                 "turnarounds": turn.count if turn else None, "lidar_scans": lid.n_scans, "lidar_bad_crc": lid.bad_crc,
@@ -239,6 +242,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--policy", default=str(ROOT / "policies" / "ppo_all_seed0_nospeed.onnx"))
     ap.add_argument("--guard", choices=["none", "stop", "recover"], default="recover")
+    ap.add_argument("--slow-m", type=float, default=REAL_CAR.slow_m, help="guard: free path (m) below which the throttle is capped at 30 %%")
+    ap.add_argument("--stop-m", type=float, default=REAL_CAR.stop_m, help="guard: free path (m) below which the car stops")
+    ap.add_argument("--resume-m", type=float, default=REAL_CAR.resume_m, help="guard: after a stop, go again above this (m)")
+    ap.add_argument("--route-m", type=float, default=REAL_CAR.route_m, help="guard: free path (m) that counts as a way through")
     ap.add_argument("--dry-run", action="store_true", help="no hub: run lidar, policy and guard and print the commands")
     ap.add_argument("--seconds", type=float, default=30.0)
     ap.add_argument("--forward-deg", type=float, default=FORWARD_DEG, help="raw lidar angle of the car's nose")

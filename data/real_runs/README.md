@@ -30,3 +30,23 @@ Linear fit over 30-60 %: v = 0.00577 u - 0.002 m/s (3 mm/s max error). Heading d
 at 0: under 1.5 deg per 0.7 m. One run per power, battery about 7.9 V. On the hard floor (runs 1-2,
 while steering) 45 % gave 485-545 deg/s, about 0.22-0.24 m/s. Time to 90 % of the speed: 0.4-0.8 s
 (sampled only at lidar scans, 0.1 s apart, so rough).
+
+## Start-up service drive, T21 policy (2026-12-06 21:15)
+
+`20261206_211513_ppo_t21_mix_cont_recover.{npz,json}`: the first drive started from the hub button (T23
+service, `car_loop.py --wait-button --guard recover`, policy `ppo_t21_mix_cont`), carpet, a cluttered room,
+117 s, 12.7 m of wheel travel. Same columns as the runs above (no scans). Guard thresholds were the
+GuardConfig defaults (slow 0.45 m, stop 0.15 m, way through 0.40 m) and the turn-around rule
+10 s / 0.35 m / 60 %. The user found the car far too careful; from the log:
+
+- The policy drove 167 of 1172 steps (14 %); turn-arounds took 565 (48 %); the rest the guard slowed,
+  stopped, backed up or drove round. The policy asked for 49 % throttle on average outside turn-arounds,
+  the car got 21 %.
+- Free path along the policy's arc (outside turn-arounds): median 0.24 m, so the 0.45 m slow zone held
+  most of the time.
+- 4 turn-arounds: two started by the no-progress rule while the guard was slowing ("slow"), two after
+  "stuck"; the last two could not finish (blocked), so the drive ended "stuck, needs help".
+
+Changed afterwards (pi/car_loop.py defaults = legocar/guard.py REAL_CAR, pi/turnaround.py): slow 0.22 m,
+stop 0.10 m, resume 0.15 m, way through 0.25 m; turn-around rule 15 s / 0.30 m / 70 %, and a turn-around
+finishes only with 0.40 m free ahead (exit_m, no longer the guard's way-through distance).
