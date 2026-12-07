@@ -13,3 +13,7 @@ isaac/assets/room_*.usd
 isaac/assets/textures/room_*.png
 isaac/assets/*_real_*
 isaac/exports/*_real_*
+isaac/assets/textures/floor_*.png
+isaac/assets/scene_*.usda
+isaac/assets/track_*.usd
+isaac/exports/scene_*.usdz

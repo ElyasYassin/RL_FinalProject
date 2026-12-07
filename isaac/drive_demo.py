@@ -12,6 +12,8 @@ Outputs
   isaac/assets/   lego_car.usd, track_<preset>_<seed>.usd, scene_<preset>_<seed>.usda,
                   textures/vct_tile.png        (open scene_*.usda in Isaac Sim)
   isaac/exports/  *.usdz                        (single-file packages of the same)
+                  (--assets-dir D puts both in D and D/exports instead; the loop and eval scripts
+                  use one per run folder, so they can run at the same time)
   isaac/out/<run>/ hero_*.png, frames/, drive.mp4, overview.png, log.json, traj.npz
 
 The car is commanded through the same actuator model as the 2D simulator
@@ -40,7 +42,10 @@ sys.path.insert(0, str(ROOT))
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--seed", type=int, default=7)
-ap.add_argument("--course", default="train", help="train | narrow | empty | real_a | real_b")
+ap.add_argument("--course", default="train", help="train | narrow | empty | tight | real_a | real_b")
+ap.add_argument("--floor", default="vct", help="vct | checker | concrete | wood | carpet | asphalt (visual only)")
+ap.add_argument("--hold", type=float, default=None,
+                help="with --gui: seconds to show the result before exiting (default: wait for the window to close)")
 ap.add_argument("--controller", default="pursuit", help="pursuit | ftg | policy")
 ap.add_argument("--policy", default=None, help="ONNX file for --controller policy (its .json must sit next to it)")
 ap.add_argument("--trial", type=int, default=-1,
@@ -50,17 +55,25 @@ ap.add_argument("--no-render", action="store_true", help="physics only, no image
 ap.add_argument("--gui", action="store_true",
                 help="open the Isaac Sim window and drive in real time with a chase camera (no stills or video)")
 ap.add_argument("--gui-wait", type=float, default=10.0, help="seconds parked before driving, with --gui")
+ap.add_argument("--movers", type=int, default=0,
+                help="carts that slide back and forth across the corridor (isaac/movers.py); never seen in training")
+ap.add_argument("--mover-speed", type=float, default=0.15, help="peak cart speed, m/s (the car drives 0.21-0.52)")
 ap.add_argument("--plain", action="store_true",
                 help="no furnished room around the course when rendering (the room is visual only either way)")
 ap.add_argument("--width", type=int, default=1280)
 ap.add_argument("--height", type=int, default=720)
 ap.add_argument("--fps", type=int, default=15)
 ap.add_argument("--out", default=None)
+ap.add_argument("--assets-dir", default=None,
+                help="build the USD assets here (with exports/ inside) instead of isaac/assets and isaac/exports; "
+                     "give each run its own when several run at once, or they overwrite each other's files")
 args = ap.parse_args()
 if args.controller not in ("pursuit", "ftg", "policy"):
     ap.error(f"unknown controller {args.controller!r}")
 if args.controller == "policy" and not args.policy:
     ap.error("--controller policy needs --policy <file.onnx>")
+if args.floor not in ("vct", "checker", "concrete", "wood", "carpet", "asphalt"):   # = floors.KINDS
+    ap.error(f"unknown floor {args.floor!r}")
 
 from isaacsim import SimulationApp  # noqa: E402
 
@@ -77,7 +90,7 @@ import numpy as np  # noqa: E402
 import omni.usd  # noqa: E402
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdUtils  # noqa: E402
 
-from legocar.courses import REAL_COURSES, generate_course  # noqa: E402
+from legocar.courses import REAL_COURSES, CourseConfig, generate_course  # noqa: E402
 from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees  # noqa: E402
 from legocar.dynamics import CarModel  # noqa: E402
 from legocar.ftg import follow_the_gap  # noqa: E402
@@ -86,11 +99,19 @@ from legocar.obs import beam_centers, bin_scan  # noqa: E402
 from legocar.params import NOMINAL  # noqa: E402
 from legocar.pursuit import PurePursuit, planned_path  # noqa: E402
 
+import floors  # noqa: E402
 import lego_car  # noqa: E402
+import movers as movers_mod  # noqa: E402
 import room as room_mod  # noqa: E402
 import track as track_mod  # noqa: E402
 from usd_helpers import curve, preview_material  # noqa: E402
 
+# Isaac-only course presets (legocar.courses is unchanged). "tight": hairpin-like arcs, radius
+# 0.45-0.65 m over 85-130 deg; the car's minimum turning radius is 0.6 m, so it must use the width.
+EXTRA_COURSES = {
+    "tight": CourseConfig(width=(0.95, 1.2), straight=(0.5, 1.2), arc_radius=(0.45, 0.65),
+                          arc_angle_deg=(85.0, 130.0), length=(8.0, 11.0), obstacle_density=0.12),
+}
 THROTTLE_RANGE = (30.0, 60.0)
 CONTROL_DT = 0.1
 N_BEAMS, N_RAW, OBS_MAX = 36, 180, 3.0
@@ -148,11 +169,16 @@ def collided(course, x, y, th):
     return rect_hits_segments(rect_corners(x, y, th, NOMINAL.length, NOMINAL.width), near)
 
 
+def hits_mover(movers, t, x, y, th):
+    segs = movers_mod.all_segments(movers, t)
+    return bool(len(segs)) and rect_hits_segments(rect_corners(x, y, th, NOMINAL.length, NOMINAL.width), segs)
+
+
 # ------------------------------------------------------------------ assets
 def build_assets(course, tag, start):
-    assets = HERE / "assets"
-    exports = HERE / "exports"
-    assets.mkdir(exist_ok=True)
+    assets = Path(args.assets_dir) if args.assets_dir else HERE / "assets"
+    exports = assets / "exports" if args.assets_dir else HERE / "exports"
+    assets.mkdir(parents=True, exist_ok=True)
     exports.mkdir(exist_ok=True)
     car = assets / "lego_car.usd"
     trk = assets / f"track_{tag}.usd"
@@ -161,16 +187,18 @@ def build_assets(course, tag, start):
         if p.exists():
             p.unlink()
     lego_car.build_car(str(car))
+    floor_rel, floor_rough = floors.ensure_floor(str(assets), args.floor)
     extra, wall_h = [], track_mod.WALL_H
     if ROOM:
         room_p = assets / f"room_{tag}.usd"
         if room_p.exists():
             room_p.unlink()
-        ROOM_INFO.update(room_mod.build_room(str(room_p), course, seed=args.seed))
+        ROOM_INFO.update(room_mod.build_room(str(room_p), course, seed=args.seed, floor_tex="./" + floor_rel,
+                                             floor_roughness=floor_rough))
         extra.append(("/World/Room", "./" + room_p.name))
         if args.course in REAL_COURSES:
             wall_h = room_mod.BOARD_H      # the real boards, as in data/courses/README.md
-    track_mod.build_track(str(trk), course, wall_h=wall_h)
+    track_mod.build_track(str(trk), course, texture_rel=floor_rel, wall_h=wall_h, floor_roughness=floor_rough)
     if ROOM and args.course in REAL_COURSES:
         st = Usd.Stage.Open(str(trk))
         room_mod.dress_real_course(st, "/Track", REAL_COURSES[args.course])
@@ -207,8 +235,8 @@ def verify_export(path):
 
 
 # ------------------------------------------------------------------ 2D reference run
-def run_2d(course, start, seconds):
-    """Same controller and actuator model, kinematic 2D car (the training simulator)."""
+def run_2d(course, start, seconds, movers=()):
+    """Same controller and actuator model, kinematic 2D car (the training simulator), same moving carts."""
     p = NOMINAL.with_(latency_jitter=0.0)
     car = CarModel(p, np.random.default_rng(0))
     car.reset(*start)
@@ -219,14 +247,17 @@ def run_2d(course, start, seconds):
         x, y, th = car.pose
         c, s = np.cos(th), np.sin(th)
         o = np.array([x + c * p.lidar_x, y + s * p.lidar_x])
-        r = raycast(o, th + RAW_OFFSETS, course.segments, p.lidar_max_range)
+        t = k * CONTROL_DT
+        segs = np.concatenate([course.segments, movers_mod.all_segments(movers, t)]) if movers else course.segments
+        r = raycast(o, th + RAW_OFFSETS, segs, p.lidar_max_range)
         a = ctrl(x, y, th, r, car.v)
         car.send(a[0], throttle_pct(a[1]))
         for _ in range(10):
             car.step(0.01)
         x, y, th = car.pose
-        traj.append((k * CONTROL_DT, x, y, th, car.v))
-        if collided(course, x, y, th) or course.project(np.array([x, y]))[1] >= course.length - 0.2:
+        traj.append((t, x, y, th, car.v))
+        if (collided(course, x, y, th) or hits_mover(movers, t + CONTROL_DT, x, y, th)
+                or course.project(np.array([x, y]))[1] >= course.length - 0.2):
             break
     return np.array(traj)
 
@@ -234,15 +265,20 @@ def run_2d(course, start, seconds):
 # ------------------------------------------------------------------ main
 def main():
     rng = np.random.default_rng(args.seed)
-    course = generate_course(rng, args.course)
+    course = generate_course(rng, EXTRA_COURSES.get(args.course, args.course))
     tag = args.course if args.course in REAL_COURSES else f"{args.course}_{args.seed}"
     if args.trial >= 0:   # separate streams, so trial k is reproducible and differs from trial k+1
         start = start_pose(course, np.random.default_rng(10_000 + args.trial))
         rng = np.random.default_rng(20_000 + args.trial)
     else:
         start = start_pose(course)
+    movers = movers_mod.place_movers(course, args.movers, args.mover_speed,
+                                     np.random.default_rng(40_000 + max(args.trial, 0)))
+    if args.movers and len(movers) < args.movers:
+        print(f"[demo] only {len(movers)} of {args.movers} movers fit on this course", flush=True)
     ctrl_name = Path(args.policy).stem if POLICY else args.controller
-    run_name = f"{tag}_{ctrl_name}" + (f"_t{args.trial}" if args.trial >= 0 else "")
+    run_name = (f"{tag}_{ctrl_name}" + (f"_m{len(movers)}" if movers else "")
+                + (f"_t{args.trial}" if args.trial >= 0 else ""))
     out = Path(args.out) if args.out else HERE / "out" / run_name
     (out / "frames").mkdir(parents=True, exist_ok=True)
     for f in (out / "frames").glob("*.png"):
@@ -260,6 +296,7 @@ def main():
     for _ in range(10):
         app.update()
     stage = ctx.get_stage()
+    mover_ops = movers_mod.author_movers(stage, movers)   # before World(): physics parses them at reset
 
     from isaacsim.core.api import World
     from isaacsim.core.prims import SingleArticulation
@@ -310,6 +347,9 @@ def main():
             art.apply_action(ArticulationAction(joint_velocities=np.zeros(4), joint_indices=i_wheel))
             return
         x, y, th, pos = pose()
+        for m, op in zip(movers, mover_ops):    # kinematic carts follow their USD transform
+            c = m.center(state["t"])
+            op.Set(Gf.Vec3d(float(c[0]), float(c[1]), 0.0))
         if state["t"] >= state["next_ctrl"] - 1e-9:
             state["next_ctrl"] += CONTROL_DT
             raw = lidar_scan(x, y, th)
@@ -323,6 +363,9 @@ def main():
             state["traj"].append((state["t"], x, y, th, float(np.hypot(vel[0], vel[1])), model.v, float(a[0]), float(a[1]), s_now, float(pos[2])))
             if collided(course, x, y, th):
                 state["done"] = "collision"
+            elif hits_mover(movers, state["t"], x, y, th):
+                state["done"] = "collision"
+                state["hit_mover"] = True
             elif s_now >= course.length - 0.2:
                 state["done"] = "success"
             elif state["t"] > args.seconds:
@@ -429,6 +472,9 @@ def main():
         else:
             world.step(render=False)
     sim_t = state["t"]
+    if state["done"] is None:     # the window was closed mid-drive: no result (variety_loop.py stops on this)
+        print("[demo] window closed during the drive; no result written", flush=True)
+        return
     print(f"[demo] finished: {state['done']} at t={sim_t:.2f}s sim, {time.time() - t_wall:.1f}s wall, {frame} frames", flush=True)
     traj = np.array(state["traj"])
 
@@ -447,34 +493,37 @@ def main():
         if ROOM_INFO:   # look in from above: hide the drop ceiling
             UsdGeom.Imageable(stage.GetPrimAtPath("/World/Room/ceiling")).MakeInvisible()
         if args.gui:
-            # show the whole course with the driven path, and leave the window open
+            # show the whole course with the driven path; then exit after --hold s, or when the window closes
             set_camera_view(eye=[c0[0], c0[1] - 0.001, h], target=[c0[0], c0[1], 0.0], camera_prim_path=cam_path)
-            print(f"[demo] result: {state['done']}. Close the Isaac Sim window to exit.", flush=True)
-            while app.is_running():
+            print(f"[demo] result: {state['done']}. "
+                  + ("Close the Isaac Sim window to exit." if args.hold is None else f"Next in {args.hold:.0f} s."), flush=True)
+            t_hold = time.time()
+            while app.is_running() and (args.hold is None or time.time() - t_hold < args.hold):
                 app.update()
-            return
-        shoot(out / "overview.png", (c0[0], c0[1] - 0.001, h), (c0[0], c0[1], 0.0), settle=60)
-        for _ in range(30):
-            app.update()
-        # assemble the video
-        n = len(list((out / "frames").glob("*.png")))
-        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(args.fps), "-i", str(out / "frames" / "f_%05d.png"),
-               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", str(out / "drive.mp4")]
-        try:
-            subprocess.run(cmd, check=True)
-            print(f"[demo] video: {out / 'drive.mp4'} ({n} frames)", flush=True)
-        except Exception as e:  # noqa: BLE001
-            print("[demo] ffmpeg failed:", e, flush=True)
+        else:
+            shoot(out / "overview.png", (c0[0], c0[1] - 0.001, h), (c0[0], c0[1], 0.0), settle=60)
+            for _ in range(30):
+                app.update()
+            # assemble the video
+            n = len(list((out / "frames").glob("*.png")))
+            cmd = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(args.fps), "-i", str(out / "frames" / "f_%05d.png"),
+                   "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", str(out / "drive.mp4")]
+            try:
+                subprocess.run(cmd, check=True)
+                print(f"[demo] video: {out / 'drive.mp4'} ({n} frames)", flush=True)
+            except Exception as e:  # noqa: BLE001
+                print("[demo] ffmpeg failed:", e, flush=True)
 
     # ---------------------------------------------------------- compare with the 2D model
-    ref = run_2d(course, start, args.seconds)
+    ref = run_2d(course, start, args.seconds, movers)
     # lateral deviation: for each Isaac sample, distance to the nearest point of the 2D path
     dev = np.min(np.linalg.norm(traj[:, None, 1:3] - ref[None, :, 1:3], axis=2), axis=1) if len(ref) and len(traj) else np.array([np.nan])
     log = {
-        "course": args.course, "seed": args.seed, "controller": args.controller,
+        "course": args.course, "seed": args.seed, "controller": args.controller, "floor": args.floor,
         "policy": Path(args.policy).name if POLICY else None, "trial": args.trial,
         "start_pose": [round(v, 4) for v in start],
-        "result": state["done"], "sim_time_s": round(sim_t, 2),
+        "result": state["done"], "hit_mover": bool(state.get("hit_mover", False)),
+        "movers": [m.info() for m in movers], "sim_time_s": round(sim_t, 2),
         "course_length_m": round(course.length, 2), "course_width_m": round(course.width, 2),
         "n_boxes": len(course.boxes),
         "progress": round(float(traj[-1, 8] / course.length), 3) if len(traj) else 0.0,
@@ -486,8 +535,10 @@ def main():
         "exports": exports, "usdz_ok": usdz_ok,
     }
     (out / "log.json").write_text(json.dumps(log, indent=2))
+    mover_xy = (np.array([[m.center(t) for m in movers] for t in traj[:, 0]]) if movers and len(traj)
+                else np.zeros((0, 0, 2)))
     np.savez(out / "traj.npz", isaac=traj, ref2d=ref, centerline=course.centerline, walls=course.walls,
-             obstacles=course.obstacles)
+             obstacles=course.obstacles, movers=mover_xy)
     print("[demo] log", json.dumps(log), flush=True)
 
 

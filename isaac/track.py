@@ -72,7 +72,8 @@ def _wall_mesh(segs: np.ndarray, h: float, t: float):
     return np.array(pts), np.array(quads)
 
 
-def build_track(path: str, course, texture_rel: str = "textures/vct_tile.png", wall_h: float = WALL_H) -> str:
+def build_track(path: str, course, texture_rel: str = "textures/vct_tile.png", wall_h: float = WALL_H,
+                floor_roughness: float = 0.35) -> str:
     """wall_h: 0.508 m for the real-car layouts (20 x 30 in boards on the long edge). The lidar
     plane is at 0.14 m, so wall height changes nothing the lidar or the car can touch."""
     stage = Usd.Stage.CreateNew(path)
@@ -86,7 +87,8 @@ def build_track(path: str, course, texture_rel: str = "textures/vct_tile.png", w
     if not os.path.exists(tex_abs):
         make_tile_texture(tex_abs)
 
-    floor_mat = preview_material(stage, "/Track/Looks/vct", (0.7, 0.7, 0.7), roughness=0.35, texture="./" + texture_rel)
+    floor_mat = preview_material(stage, "/Track/Looks/vct", (0.7, 0.7, 0.7), roughness=floor_roughness,
+                                 texture="./" + texture_rel)
     wall_mat = preview_material(stage, "/Track/Looks/foam_board", hex_color("F4F4F1"), roughness=0.7)
     card_mat = preview_material(stage, "/Track/Looks/cardboard", hex_color("B08350"), roughness=0.85)
     tape_mat = preview_material(stage, "/Track/Looks/tape", hex_color("C9A36A"), roughness=0.3, clearcoat=0.4)

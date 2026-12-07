@@ -1,0 +1,15 @@
+controller,course,trials,errors,success,collision,timeout,hit_mover,mean_progress,mean_dev_m
+ftg,real_a,5,0,1,4,0,4,0.574,0.109
+ftg,real_b,5,0,0,5,0,5,0.62,0.012
+ppo_all_seed0,real_a,5,0,3,2,0,2,0.781,0.017
+ppo_all_seed0,real_b,5,0,1,4,0,2,0.743,0.08
+ppo_all_seed0_nospeed,real_a,5,0,3,2,0,1,0.782,0.019
+ppo_all_seed0_nospeed,real_b,5,0,2,3,0,3,0.78,0.022
+ppo_dynamics_seed0,real_a,5,0,2,3,0,1,0.739,0.021
+ppo_dynamics_seed0,real_b,5,0,1,4,0,4,0.72,0.018
+ppo_dynamics_seed0_nospeed,real_a,5,0,3,2,0,2,0.766,0.021
+ppo_dynamics_seed0_nospeed,real_b,5,0,1,4,0,4,0.681,0.023
+ppo_none_seed0_nospeed,real_a,5,0,3,2,0,0,0.778,0.028
+ppo_none_seed0_nospeed,real_b,5,0,1,4,0,1,0.423,0.014
+ppo_sensor_seed0_nospeed,real_a,5,0,3,2,0,2,0.78,0.017
+ppo_sensor_seed0_nospeed,real_b,5,0,2,3,0,3,0.75,0.083

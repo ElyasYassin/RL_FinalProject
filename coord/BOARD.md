@@ -33,4 +33,4 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | D2 | Isaac Sim car model, exported assets, drive demo | Elyas | done | `df11d66` | |
 | D3 | Follow-the-Gap baseline in the 2D sim | Elyas | done | `df11d66` | 100% empty, 35% with boxes, 25% narrow |
 | T16 | Isaac Sim on Jason's PC (6.2 pip): exported ONNX policies in Isaac on real_a/real_b, live --gui, lab-room renders | Jason | review | `jason/T16-isaac-policy` | 7 controllers x 2 courses x 5 trials: same failures as 2D (results/isaac_summary.csv). Next: moving obstacles (T17) |
-| T17 | Moving obstacles in Isaac (stress test of trained policies; Isaac only, training unchanged) | Jason | doing | | |
+| T17 | Moving obstacles in Isaac (stress test of trained policies; Isaac only, training unchanged) | Jason | review | `jason/T17-moving-obstacles` (stacked on T16) | 1 cart at 0.15 m/s on real_a/real_b: FTG 1/5, 0/5; tier-A policies 1-3/5 (results/isaac_summary_movers1_v0.15.csv). Also floor textures, `--course tight`, variety_loop.py |
