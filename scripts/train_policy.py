@@ -2,6 +2,7 @@
 
   python scripts/train_policy.py --algo ppo --dr none --seed 0 --steps 3000000
   python scripts/train_policy.py --algo ppo --dr dynamics --seed 1 --no-speed
+  python scripts/train_policy.py --dr all --no-speed --movers 0 2 --collision-margin 0.03   # T19
 
 Writes runs/<algo>_<dr>_seed<k>[_nospeed]/ with:
   final.zip, best.zip   SB3 models (best = highest validation success, then progress)
@@ -43,6 +44,12 @@ def main():
     ap.add_argument("--vec", choices=["dummy", "subproc"], default="dummy",
                     help="dummy: envs stepped in one process (~0.5 GB per run; run several runs side by side). "
                          "subproc: one process per env (faster per run, but each worker loads torch, ~210 MB each)")
+    ap.add_argument("--movers", type=int, nargs=2, default=[0, 0], metavar=("LO", "HI"),
+                    help="T19: lo..hi carts per episode crossing the corridor (legocar/movers.py); default none")
+    ap.add_argument("--mover-speed", type=float, nargs=2, default=[0.08, 0.25], metavar=("LO", "HI"),
+                    help="carts' peak speed range, m/s")
+    ap.add_argument("--collision-margin", type=float, default=0.0,
+                    help="T19: extra clearance per side (m) that already counts as a collision")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -54,6 +61,13 @@ def main():
 
     include_speed = not a.no_speed
     name = f"{a.algo}_{a.dr}_seed{a.seed}" + ("" if include_speed else "_nospeed")
+    env_kw = {}
+    if a.movers[1] > 0:
+        env_kw |= {"movers": tuple(a.movers), "mover_speed": tuple(a.mover_speed)}
+        name += "_carts"
+    if a.collision_margin > 0:
+        env_kw["collision_margin"] = a.collision_margin
+        name += f"_margin{round(a.collision_margin * 100)}cm"
     out = Path(a.out) if a.out else ROOT / "runs" / name
     out.mkdir(parents=True, exist_ok=True)
     n_envs = a.n_envs or (8 if a.algo == "ppo" else 4)
@@ -61,7 +75,7 @@ def main():
     torch.set_num_threads(1)
 
     env = make_vec_env(make_env, n_envs=n_envs, seed=a.seed, vec_env_cls=SubprocVecEnv if a.vec == "subproc" else DummyVecEnv,
-                       env_kwargs=dict(dr_mode=a.dr, course=a.course, include_speed=include_speed))
+                       env_kwargs=dict(dr_mode=a.dr, course=a.course, include_speed=include_speed, **env_kw))
     # Rewards are normalized for learning only. Observations are not normalized: the
     # exported policy must take the raw observation from coord/INTERFACES.md.
     env = VecNormalize(env, norm_obs=False, norm_reward=True, gamma=0.99)
@@ -73,7 +87,7 @@ def main():
 
     model = build(a.algo, env, a.seed, out)
     t0 = time.time()
-    cb = ValidationCallback(out, val_every, a.val_episodes, include_speed, a.course)
+    cb = ValidationCallback(out, val_every, a.val_episodes, include_speed, a.course, env_kw)
     model.learn(total_timesteps=a.steps, callback=cb, tb_log_name="run", progress_bar=False)
     model.save(out / "final.zip")
     cfg |= {"wall_s": round(time.time() - t0), "best_val_success": cb.best[0], "best_val_progress": cb.best[1]}

@@ -12,6 +12,7 @@ from .courses import Course, CourseConfig, generate_course
 from .dynamics import CarModel
 from .faults import NO_FAULTS, Faults, FaultState, sample_robust
 from .geometry import cull_segments, raycast, rect_corners, rect_hits_segments
+from .movers import all_segments, place_movers
 from .obs import bin_scan
 from .params import NOMINAL, CarParams, sample_params
 
@@ -34,6 +35,14 @@ class LegoCarEnv(gym.Env):
       "params": CarParams to use instead of sampling (for fixed or shifted evaluation)
       "course": a Course to use instead of generating one
       "faults": Faults to inject (legocar/faults.py); dr_mode "robust" samples them
+      "movers": a list of legocar.movers.Mover to use instead of placing them
+
+    Optional, off by default (T19; with the defaults the env is unchanged, RNG stream included):
+      movers=(lo, hi): each episode places lo..hi carts (legocar/movers.py) that slide back and
+        forth across the corridor, peak speed drawn from mover_speed (m/s). The lidar sees them
+        and touching one is a collision (info["hit_mover"]).
+      collision_margin: extra clearance (m) on each side of the car that already counts as a
+        collision, so the policy learns to keep that much room.
     """
 
     metadata = {"render_modes": ["rgb_array", "human"], "render_fps": 10}
@@ -43,7 +52,9 @@ class LegoCarEnv(gym.Env):
                  throttle_range: tuple[float, float] = (30.0, 60.0), n_action_hist: int = 3,
                  include_speed: bool = True, max_steps: int = 600, control_dt: float = 0.1,
                  physics_dt: float = 0.01, reward: RewardConfig = RewardConfig(),
-                 nominal: CarParams = NOMINAL, render_mode: str | None = None):
+                 nominal: CarParams = NOMINAL, render_mode: str | None = None,
+                 movers: tuple[int, int] = (0, 0), mover_speed: tuple[float, float] = (0.08, 0.25),
+                 collision_margin: float = 0.0):
         assert n_raw_beams % n_beams == 0, "n_raw_beams must be a multiple of n_beams"
         self.dr_mode = dr_mode
         self.course_cfg = course
@@ -59,6 +70,12 @@ class LegoCarEnv(gym.Env):
         self.rcfg = reward
         self.nominal = nominal
         self.render_mode = render_mode
+        self.n_movers = (int(movers[0]), int(movers[1]))
+        self.mover_speed = (float(mover_speed[0]), float(mover_speed[1]))
+        self.collision_margin = float(collision_margin)
+        self.control_dt = self.n_sub * physics_dt
+        self.movers: list = []
+        self._t = 0.0
 
         obs_dim = n_beams + int(include_speed) + 2 * n_action_hist
         low = np.concatenate([np.zeros(n_beams), np.zeros(int(include_speed)), -np.ones(2 * n_action_hist)])
@@ -91,7 +108,7 @@ class LegoCarEnv(gym.Env):
         # obs_max_range plus a margin (well over 5 sigma of the largest noise) matter.
         # Misses then read cast_range instead of 12 m; the binned scan is unchanged.
         cast_range = min(p.lidar_max_range, self.obs_max_range + 0.5)
-        r = raycast(origin, world, self._segs, cast_range)
+        r = raycast(origin, world, self._segments_now(), cast_range)
         if p.lidar_noise_scale > 0:
             r = r + self.np_random.normal(0.0, 1.0, r.shape) * p.lidar_sigma(r)
         r = np.where(r < p.lidar_min_range, 0.0, r)          # too close reads invalid, as on the sensor
@@ -103,17 +120,31 @@ class LegoCarEnv(gym.Env):
         self._last_raw = r          # raw ranges at _raw_offsets, as the sensor would report them
         return bin_scan(self._raw_offsets, r, self.n_beams, self.obs_max_range)
 
-    def _footprint(self):
+    def _segments_now(self) -> np.ndarray:
+        """Static walls and boxes, plus the carts where they are at the current time."""
+        if not self.movers:
+            return self._segs
+        return np.concatenate([self._segs, all_segments(self.movers, self._t)])
+
+    def _footprint(self, margin: float = 0.0):
         x, y, th = self.car.pose
         p = self.params
         cx = x + p.body_x_offset * np.cos(th)
         cy = y + p.body_x_offset * np.sin(th)
-        return rect_corners(cx, cy, th, p.length, p.width)
+        return rect_corners(cx, cy, th, p.length, p.width + 2.0 * margin)
 
     def _collided(self) -> bool:
         x, y, _ = self.car.pose
-        near = cull_segments(self._segs, np.array([x, y]), 0.5 * np.hypot(self.params.length, self.params.width) + 0.05)
-        return rect_hits_segments(self._footprint(), near)
+        m = self.collision_margin
+        fp = self._footprint(m)
+        near = cull_segments(self._segs, np.array([x, y]), 0.5 * np.hypot(self.params.length, self.params.width + 2 * m) + 0.05)
+        self._hit_mover = False
+        if rect_hits_segments(fp, near):
+            return True
+        if self.movers and rect_hits_segments(fp, all_segments(self.movers, self._t)):
+            self._hit_mover = True
+            return True
+        return False
 
     def _obs(self) -> np.ndarray:
         if self._fs is not None and self._fs.stale():
@@ -155,6 +186,16 @@ class LegoCarEnv(gym.Env):
         self.car.reset(xy[0], xy[1], th0)
         # created after the course and pose draws, so fault-free episodes use the RNG as before
         self._fs = FaultState(self.faults, self.np_random) if self.faults.any else None
+        self._t = 0.0
+        self._hit_mover = False
+        if "movers" in options:
+            self.movers = list(options["movers"])
+        elif self.n_movers[1] > 0:     # drawn last, so the course and start pose match the run without carts
+            n = int(self.np_random.integers(self.n_movers[0], self.n_movers[1] + 1))
+            speed = float(self.np_random.uniform(*self.mover_speed))
+            self.movers = place_movers(self.course, n, speed, self.np_random)
+        else:
+            self.movers = []
 
         self._idx, self._s, _ = self.course.project(xy)
         self._s_max = self._s
@@ -177,6 +218,7 @@ class LegoCarEnv(gym.Env):
             if self._fs is not None:
                 self._fs.physics(self.car, self.physics_dt)
         self._steps += 1
+        self._t = self._steps * self.control_dt
         self._hist = self._hist[1:] + [[float(a[0]), float(a[1])]]
 
         x, y, _ = self.car.pose
@@ -211,6 +253,8 @@ class LegoCarEnv(gym.Env):
             "success": success,
             "min_range": float(self._last_scan.min()) if hasattr(self, "_last_scan") else np.nan,
             "latency": self.params.latency,
+            "hit_mover": bool(collided and getattr(self, "_hit_mover", False)),
+            "n_movers": len(self.movers),
         }
 
     # ---------------------------------------------------------------- render
@@ -228,6 +272,8 @@ class LegoCarEnv(gym.Env):
         ax.add_collection(LineCollection(self.course.walls, colors="k", linewidths=1.5))
         if len(self.course.obstacles):
             ax.add_collection(LineCollection(self.course.obstacles, colors="tab:brown", linewidths=1.5))
+        if self.movers:
+            ax.add_collection(LineCollection(all_segments(self.movers, self._t), colors="tab:orange", linewidths=2.0))
         ax.plot(*self.course.centerline.T, ":", color="0.7", lw=0.8)
         fp = self._footprint()
         ax.fill(fp[:, 0], fp[:, 1], color="tab:red", alpha=0.6)

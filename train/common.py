@@ -74,13 +74,15 @@ def condition(name: str) -> tuple[CarParams, Faults | None]:
 
 
 def run_episodes(policy_fn, n: int, course: str = "train", params: CarParams | None = None,
-                 include_speed: bool = True, seed0: int = TEST_SEED0, faults: Faults | None = None) -> dict:
+                 include_speed: bool = True, seed0: int = TEST_SEED0, faults: Faults | None = None,
+                 env_kwargs: dict | None = None) -> dict:
     """Roll out a deterministic policy `policy_fn(obs) -> action` on n fixed courses.
 
     Returns success / collision / timeout rates, mean progress, mean speed and the
     per-episode outcomes. With params=None the car uses NOMINAL (no randomization).
+    env_kwargs go to the env (e.g. movers=(0, 2), collision_margin=0.03 for T19 runs).
     """
-    env = make_env("none", course, include_speed).unwrapped
+    env = make_env("none", course, include_speed, **(env_kwargs or {})).unwrapped
     p = params if params is not None else NOMINAL
     out = {"success": [], "collision": [], "progress": [], "speed": [], "steps": []}
     for i in range(n):

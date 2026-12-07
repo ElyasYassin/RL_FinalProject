@@ -16,10 +16,12 @@ from train.common import VAL_SEED0, run_episodes
 
 
 class ValidationCallback(BaseCallback):
-    def __init__(self, out: Path, every: int, n_eval: int, include_speed: bool, course: str):
+    def __init__(self, out: Path, every: int, n_eval: int, include_speed: bool, course: str,
+                 env_kwargs: dict | None = None):
         super().__init__()
         self.out, self.every, self.n_eval = out, every, n_eval
         self.include_speed, self.course = include_speed, course
+        self.env_kwargs = env_kwargs or {}       # validation uses the training env's carts and margin
         self.next_at = every
         self.best = (-1.0, -1.0)
         self.csv = out / "val.csv"
@@ -29,7 +31,8 @@ class ValidationCallback(BaseCallback):
 
     def _evaluate(self):
         pol = lambda o: self.model.predict(o, deterministic=True)[0]  # noqa: E731
-        r = run_episodes(pol, self.n_eval, self.course, include_speed=self.include_speed, seed0=VAL_SEED0)
+        r = run_episodes(pol, self.n_eval, self.course, include_speed=self.include_speed, seed0=VAL_SEED0,
+                         env_kwargs=self.env_kwargs)
         row = [self.num_timesteps, r["success_rate"], r["collision_rate"], r["mean_progress"], r["mean_speed"],
                round(time.time() - self.t0)]
         with open(self.csv, "a", newline="") as f:
