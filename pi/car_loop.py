@@ -133,7 +133,7 @@ async def main(a):
                 if hub:
                     await hub.stop()
                 rows.append([now - t0, np.nan, np.nan, 0.0, 0.0, STATE_CODE["watchdog"], np.nan, np.nan, np.nan, 0.0]
-                            + [np.nan] * len(EXTRA_COLS) + [0, odo.x, odo.y, odo.yaw])
+                            + [np.nan] * len(EXTRA_COLS) + [0, odo.x, odo.y, odo.yaw, np.nan, np.nan])
                 last_thr = 0.0
                 print(f"[car] {now - t0:6.2f}s watchdog: no scan for {now - t_last_scan:.2f} s -> stop", flush=True)
                 if now - t_last_scan > 1.5:
@@ -197,11 +197,13 @@ async def main(a):
             if hub:
                 await hub.drive(steer, thr)
             last_thr = thr
+            j = info.get("index")             # the scan point that limits the free path, lidar frame (x ahead, y left)
+            hit = (r[j] * np.cos(car_ang[j]), r[j] * np.sin(car_ang[j])) if j is not None else (np.nan, np.nan)
             rows.append([now - t0, float(act[0]), float(act[1]), steer, thr, STATE_CODE.get(info["state"], -1),
                          float(info.get("d_path", np.inf)), hub.motor_dps if hub else np.nan,
                          hub.steer_deg if hub else np.nan, 1e3 * (time.monotonic() - t_scan)]
                         + [hub.extra.get(k, np.nan) if hub else np.nan for k in EXTRA_COLS]
-                        + [stalled, odo.x, odo.y, odo.yaw])
+                        + [stalled, odo.x, odo.y, odo.yaw, *hit])
             if a.save_scans:
                 scans.append((now - t0, raw_pts.astype(np.float32), r_pts.astype(np.float32)))
             if now - t0 - last_print >= a.print_every:
@@ -217,7 +219,7 @@ async def main(a):
             await hub.close()
         lid.stop()
         cols = ["t", "act_steer", "act_throttle", "cmd_steer", "cmd_throttle_pct", "guard_state", "d_path",
-                "hub_motor_dps", "hub_steer_deg", "scan_to_cmd_ms"] + ["hub_" + k for k in EXTRA_COLS] + ["stall", "odo_x", "odo_y", "odo_yaw"]
+                "hub_motor_dps", "hub_steer_deg", "scan_to_cmd_ms"] + ["hub_" + k for k in EXTRA_COLS] + ["stall", "odo_x", "odo_y", "odo_yaw", "hit_x_lidar", "hit_y_lidar"]
         arr = np.array(rows, dtype=np.float64).reshape(-1, len(cols))
         extra = {}
         if scans:

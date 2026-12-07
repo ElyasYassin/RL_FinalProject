@@ -5,6 +5,7 @@ Runs on the PC.
     python pi/push_to_pi.py                           # code only; keeps the current policy
     python pi/push_to_pi.py --install                 # first time: also install and enable the start-up service
     python pi/push_to_pi.py --stop | --start | --status   # the service (stop it to run car_loop.py by hand)
+    ... --no-restart                                  # copy only; a drive in progress goes on, the next uses the new code
     ... --host <address>                              # the Pi's address, if it is not found by itself
 
 The service (pi/legocar.service -> pi/autodrive.sh) starts at boot, connects to the hub when it is on and waits:
@@ -48,6 +49,8 @@ def main():
     g.add_argument("--stop", action="store_true")
     g.add_argument("--start", action="store_true")
     g.add_argument("--status", action="store_true")
+    ap.add_argument("--no-restart", action="store_true",
+                    help="copy only: the next drive (button press) runs the new Python code; a drive in progress goes on")
     ap.add_argument("--host", help="the Pi's address (else Pi_HOST from .env, <Pi_USER>.local, 10.42.0.1)")
     a = ap.parse_args()
 
@@ -123,7 +126,9 @@ def main():
         service("enable")
     sftp.close()
     code, _ = run("systemctl is-enabled legocar")
-    if code == 0:
+    if code == 0 and a.no_restart:
+        print("not restarted: the next button press runs the new code (autodrive.sh or service changes need a restart)")
+    elif code == 0:
         service("restart")      # picks up the new code and policy (a drive in progress stops cleanly)
     else:
         print("start-up service not installed (run once with --install)")
