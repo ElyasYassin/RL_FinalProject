@@ -1,0 +1,11 @@
+policy,gap_through,gap_runs,gap_hits,gap_stops,gap_backups,gap_turns,photo_out,photo_runs,photo_hits,photo_median_s,photo_turns
+ppo_t21_mix_cont,22,27,0,3.07,1.0,0.15,19,20,0,26.4,1.05
+ppo_t25_room,27,27,0,0.63,0.15,0.0,19,20,0,8.8,0.15
+ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_cont_lr3e-05_t26,24,27,0,1.41,0.85,0.15,16,20,0,24.2,1.2
+ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_gp0.5_cont_lr3e-05_t26,24,27,0,2.59,0.85,0.15,18,20,0,33.6,1.05
+ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_gp1.5_cont_lr0.0001_t26,21,27,0,2.89,1.59,0.41,16,20,0,28.1,1.2
+ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_gp1.5_cont_lr3e-05_t26,26,27,0,1.48,0.48,0.0,20,20,0,23.2,1.0
+ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_cont_lr3e-05_t26_final,23,27,0,1.85,1.04,0.26,16,20,0,27.8,1.25
+ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_gp0.5_cont_lr3e-05_t26_final,14,27,0,4.44,2.96,0.89,17,20,0,12.6,0.5
+ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_gp1.5_cont_lr0.0001_t26_final,20,27,0,2.67,1.63,0.48,16,20,0,28.2,1.2
+ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_gp1.5_cont_lr3e-05_t26_final,26,27,0,0.85,0.33,0.11,20,20,0,20.8,1.0
