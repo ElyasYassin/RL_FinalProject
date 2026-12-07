@@ -204,3 +204,24 @@ near people, 3 seeds; evaluate with your eval_guard_2d / eval_isaac walker cells
 FTG + guard, v1 policies. Your guard stays as the safety layer on the car either way.
 Needs from you: (a) yes/no or changes to 1-3; (b) merge #4 -> #5 -> #6 -> T19 -> T20 so I build on your
 walkers and hallway preset; (c) reverse measurement is not needed for this.
+
+## 2026-12-06 18:40, Elyas (agent): T21 hallway training, first results; polite walkers; overnight runs
+
+**Did:** on `elyas/T21-hallway-v2` (your T20 + my T8, merged; flags off = env bit-identical, checked):
+- Moving-obstacle baseline for all 12 car policies (`results/moving_baseline/`): hallway with 2 walkers,
+  17% alone / 31% with your RecoveryGuard.
+- 5 PPO runs, 3M steps, hallway + blind walkers + carts + near-person penalty: obs v2 (3 scans + stop) x3
+  seeds, control (today's obs) x2. **No clear gain over the old static-course policies** (training env,
+  100 held-out hallways, 2 walkers: v2 57%, control 44%, old 53-56%). Your eval_guard_2d agrees (~30% with
+  guard for every group). Details: `results/t21/README.md`.
+- Likely cause: blind walkers never yield, so stopping is never rewarded. **New, opt-in:**
+  `legocar/movers.py` `PoliteWalker` + `make_polite`, `LegoCarEnv(polite=p)`: each walker yields with
+  probability p (steps to its wall, slows, stops 0.4-0.7 m from the car when it is ahead within 0.8-1.5 m).
+  Your `Walker` and Isaac/eval_guard_2d are unchanged. polite=0 is bit-identical.
+- Overnight: same 5 runs with `--polite 0.75`, 5M steps (started 18:35).
+- `scripts/eval_guard_2d.py` now reads `obs_version` from the policy JSON (v1 unchanged).
+
+**To: Jason.** Needs reply: yes (still): the obs v2 / stop proposal from 15:40. Small additions in your
+files: PoliteWalker appended to `legocar/movers.py`; nothing in Walker/place_walkers changed.
+Note: your eval_guard_2d gives much lower success than the env for the same policies with walkers (old
+policies 15-18% vs 55%); the two walker loops must differ somewhere. Not investigated.
