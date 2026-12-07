@@ -71,6 +71,8 @@ def main():
                     help="T26: with --init, run the loaded policy this many env steps (all envs together) to fill the "
                          "reward normalization before learning, unless vecnormalize.pkl sits next to the --init model")
     ap.add_argument("--tag", default="", help="T26: appended to the run name")
+    ap.add_argument("--save-every", type=int, default=0,
+                    help="T26: also save the model every this many steps (runs/<name>/ckpt/), to pick one afterwards")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -150,7 +152,11 @@ def main():
         model = build(a.algo, env, a.seed, out, lr=a.lr)
     t0 = time.time()
     cb = ValidationCallback(out, val_every, a.val_episodes, include_speed, a.course, env_kw, eval_at_start=bool(a.init))
-    model.learn(total_timesteps=a.steps, callback=cb, tb_log_name="run", progress_bar=False)
+    callbacks = cb
+    if a.save_every > 0:
+        from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
+        callbacks = CallbackList([cb, CheckpointCallback(max(1, a.save_every // n_envs), str(out / "ckpt"), name_prefix="step")])
+    model.learn(total_timesteps=a.steps, callback=callbacks, tb_log_name="run", progress_bar=False)
     model.save(out / "final.zip")
     env.save(str(out / "vecnormalize.pkl"))     # T26: reward normalization, for a later --init
     cfg |= {"wall_s": round(time.time() - t0), "best_val_success": cb.best[0], "best_val_progress": cb.best[1]}
