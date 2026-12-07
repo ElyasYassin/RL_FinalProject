@@ -13,7 +13,7 @@ from .deploy import N_SCANS, throttle_from_action
 from .dynamics import CarModel
 from .faults import NO_FAULTS, Faults, FaultState, sample_robust
 from .geometry import cull_segments, raycast, rect_corners, rect_hits_segments
-from .movers import all_segments, place_movers, place_walkers
+from .movers import all_segments, make_polite, place_movers, place_walkers
 from .obs import bin_scan
 from .params import NOMINAL, CarParams, sample_params
 
@@ -48,6 +48,8 @@ class LegoCarEnv(gym.Env):
         collision, so the policy learns to keep that much room.
       walkers=(lo, hi) (T20): lo..hi carts that walk back and forth along the corridor like a person
         in a hallway (legocar.movers.Walker), speed drawn from walker_speed (m/s).
+      polite=p (T21): each walker yields to the car with probability p (legocar.movers.PoliteWalker:
+        steps aside and slows/stops when the car is ahead); the others stay blind.
     """
 
     metadata = {"render_modes": ["rgb_array", "human"], "render_fps": 10}
@@ -60,7 +62,7 @@ class LegoCarEnv(gym.Env):
                  nominal: CarParams = NOMINAL, render_mode: str | None = None,
                  movers: tuple[int, int] = (0, 0), mover_speed: tuple[float, float] = (0.08, 0.25),
                  collision_margin: float = 0.0, walkers: tuple[int, int] = (0, 0),
-                 walker_speed: tuple[float, float] = (0.10, 0.25), obs_version: int = 1):
+                 walker_speed: tuple[float, float] = (0.10, 0.25), obs_version: int = 1, polite: float = 0.0):
         assert n_raw_beams % n_beams == 0, "n_raw_beams must be a multiple of n_beams"
         self.dr_mode = dr_mode
         self.course_cfg = course
@@ -82,6 +84,7 @@ class LegoCarEnv(gym.Env):
         self.n_walkers = (int(walkers[0]), int(walkers[1]))
         self.walker_speed = (float(walker_speed[0]), float(walker_speed[1]))
         self.control_dt = self.n_sub * physics_dt
+        self.polite = float(polite)            # T21: share of walkers that yield to the car (0 = all blind)
         self.obs_version = int(obs_version)      # 2 = PROPOSED: last 3 scans + stop action (legocar/deploy.py)
         self.n_scans = N_SCANS[self.obs_version]
         self.movers: list = []
@@ -220,7 +223,10 @@ class LegoCarEnv(gym.Env):
         if "movers" not in options and self.n_walkers[1] > 0:     # drawn after the crossing carts
             n = int(self.np_random.integers(self.n_walkers[0], self.n_walkers[1] + 1))
             speed = float(self.np_random.uniform(*self.walker_speed))
-            self.movers = self.movers + place_walkers(self.course, n, speed, self.np_random)
+            walkers = place_walkers(self.course, n, speed, self.np_random)
+            if self.polite > 0:      # drawn last, so blind-walker episodes use the RNG exactly as before
+                walkers = make_polite(walkers, self.course, self.polite, self.np_random)
+            self.movers = self.movers + walkers
         # created after the course and pose draws, so fault-free episodes use the RNG as before
         self._fs = FaultState(self.faults, self.np_random) if self.faults.any else None
 
@@ -247,6 +253,11 @@ class LegoCarEnv(gym.Env):
                 self._fs.physics(self.car, self.physics_dt)
         self._steps += 1
         self._t = self._steps * self.control_dt
+        if self.polite > 0 and self.movers:
+            car_xy = np.array(self.car.pose[:2])
+            for m in self.movers:
+                if hasattr(m, "update"):
+                    m.update(self.control_dt, car_xy)
         self._hist = self._hist[1:] + [[float(a[0]), float(a[1])]]
 
         x, y, _ = self.car.pose

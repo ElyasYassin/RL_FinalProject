@@ -166,3 +166,74 @@ def place_walkers(course, n: int, speed: float, rng: np.random.Generator, span: 
 
 def all_segments(movers: list, t: float) -> np.ndarray:
     return np.concatenate([m.segments(t) for m in movers]) if movers else np.zeros((0, 2, 2))
+
+
+class PoliteWalker:
+    """A Walker that reacts to the car like a person who has noticed it (T21, opt-in).
+
+    It walks the same stretch at the same speed as the Walker it wraps, but its position is state,
+    advanced by update() once per control step, so it can react: when the car is ahead of it (in its
+    walking direction) within react_dist and roughly in its lane, it steps towards its own wall (up to
+    off_max) and slows down linearly, standing still when the car is within stop_dist. It resumes when
+    the car has passed or moved away. Only the 2D env uses it (Isaac and eval_guard_2d keep Walker).
+    """
+
+    def __init__(self, wk: Walker, off_max: float, react_dist: float, stop_dist: float, side_speed: float = 0.3):
+        self.wk, self.off_max = wk, off_max
+        self.react_dist, self.stop_dist, self.side_speed = react_dist, stop_dist, side_speed
+        L = wk.s1 - wk.s0
+        u = wk.phase % 1.0
+        self.s = wk.s0 + L * (1.0 - abs(2.0 * u - 1.0))
+        self.dir = 1.0 if u < 0.5 else -1.0
+        self.offset = wk.offset
+        self.yielding = False
+
+    def _frame(self):
+        th = float(np.interp(self.s, self.wk.cs, self.wk.tan))
+        p = np.array([np.interp(self.s, self.wk.cs, self.wk.cl[:, 0]), np.interp(self.s, self.wk.cs, self.wk.cl[:, 1])])
+        n = np.array([-np.sin(th), np.cos(th)])
+        return p + self.offset * n, th, n
+
+    def update(self, dt: float, car_xy: np.ndarray) -> None:
+        c, th, n = self._frame()
+        fwd = self.dir * np.array([np.cos(th), np.sin(th)])
+        rel = np.asarray(car_xy, dtype=float) - c
+        ahead, lateral = float(rel @ fwd), float(rel @ n)
+        self.yielding = 0.0 < ahead < self.react_dist and abs(lateral) < 0.6
+        v = self.wk.speed
+        if self.yielding:
+            v *= float(np.clip((ahead - self.stop_dist) / max(self.react_dist - self.stop_dist, 1e-6), 0.0, 1.0))
+            target = np.sign(self.offset or 1.0) * self.off_max          # towards its own wall
+            self.offset += float(np.clip(target - self.offset, -self.side_speed * dt, self.side_speed * dt))
+        self.s += self.dir * v * dt
+        if self.s >= self.wk.s1:
+            self.s, self.dir = 2 * self.wk.s1 - self.s, -1.0
+        elif self.s <= self.wk.s0:
+            self.s, self.dir = 2 * self.wk.s0 - self.s, 1.0
+
+    def center(self, t: float = 0.0) -> np.ndarray:
+        return self._frame()[0]
+
+    def heading_at(self, t: float = 0.0) -> float:
+        return float(np.interp(self.s, self.wk.cs, self.wk.tan))
+
+    def segments(self, t: float = 0.0) -> np.ndarray:
+        cx, cy = self.center()
+        return box_segments(float(cx), float(cy), self.heading_at(), CART[0], CART[1])
+
+    def info(self) -> dict:
+        return self.wk.info() | {"kind": "polite_walker", "react_dist": round(self.react_dist, 2),
+                                 "stop_dist": round(self.stop_dist, 2)}
+
+
+def make_polite(walkers: list, course, frac: float, rng: np.random.Generator) -> list:
+    """Each walker becomes a PoliteWalker with probability frac (the rest stay blind, like someone
+    looking at a phone). react_dist 0.8-1.5 m, stop_dist 0.4-0.7 m."""
+    off_max = max(0.0, 0.5 * course.width - 0.5 * CART[1] - WALL_GAP)
+    out = []
+    for wk in walkers:
+        if isinstance(wk, Walker) and rng.random() < frac:
+            out.append(PoliteWalker(wk, off_max, float(rng.uniform(0.8, 1.5)), float(rng.uniform(0.4, 0.7))))
+        else:
+            out.append(wk)
+    return out

@@ -53,6 +53,8 @@ def main():
     ap.add_argument("--walkers", type=int, nargs=2, default=[0, 0], metavar=("LO", "HI"),
                     help="T20: lo..hi carts walking back and forth along the corridor like people; default none")
     ap.add_argument("--walker-speed", type=float, nargs=2, default=[0.10, 0.25], metavar=("LO", "HI"))
+    ap.add_argument("--polite", type=float, default=0.0,
+                    help="T21: share of walkers that yield to the car (step aside, slow, stop); default 0 = all blind")
     ap.add_argument("--obs-version", type=int, choices=[1, 2], default=1,
                     help="2 = PROPOSED: last 3 scans (length 114 without speed) and a stop action (legocar/deploy.py)")
     ap.add_argument("--near-mover", type=float, default=0.0,
@@ -78,6 +80,9 @@ def main():
     if a.walkers[1] > 0:
         env_kw |= {"walkers": tuple(a.walkers), "walker_speed": tuple(a.walker_speed)}
         name += "_walkers"
+        if a.polite > 0:
+            env_kw["polite"] = a.polite
+            name += "_polite"
     if a.obs_version != 1:
         env_kw["obs_version"] = a.obs_version
         name += f"_v{a.obs_version}"
