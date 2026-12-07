@@ -1,0 +1,122 @@
+diff --git a/legocar/guard.py b/legocar/guard.py
+index f7746b7..700e7e1 100644
+--- a/legocar/guard.py
++++ b/legocar/guard.py
+@@ -16,9 +16,11 @@ FrontGuard (slow and stop):
+ - once stopped, it moves again only when the nearest point is farther than resume_m.
+ 
+ RecoveryGuard (FrontGuard, plus steering assist, then chooses what to do once stopped):
+-- assist:  while moving, if the policy's arc has less than slow_m free (but at least stop_m) and an
+-           arc within assist_steps of its steering has route_m, drive that one at 30 % instead of
+-           stopping: opening a turn a little rather than stopping each time the policy cuts a corner;
++- assist:  while moving, if the policy's arc has less than slow_m free and an arc within assist_steps
++           of its steering has route_m, drive that one at 30 % instead of stopping: opening a turn a
++           little rather than stopping each time the policy cuts a corner, or keeping away from a cart
++           beside the car rather than stopping next to it (it walks on into a stopped car, T20). That
++           also applies below stop_m (assist_below_stop): route_m of free path is enough to brake in;
+ - wait:    while the scan in front keeps changing (something moving: a person, a cart), up to
+            wait_moving_s; a still blockage gets wait_static_s for the policy to steer away itself;
+ - go:      as soon as the policy's own arc has route_m of free path;
+@@ -92,6 +94,13 @@ class GuardConfig:
+     progress_s: float = 2.0       # driving this long without a stop resets the back-up count
+     arcs: int = 9                 # candidate steering values from -1 to 1
+     assist_steps: tuple = (0.15, 0.3, 0.45, 0.6)   # steering assist: try the policy's steer +- these
++    dodge: bool = True            # while stopped, something coming closer (a cart walking at the car): don't
++                                  # wait for it, drive a free arc away, or back up if it comes from the front
++    dodge_m: float = 0.04         # a beam counts as coming closer if its range fell by this much ...
++    dodge_gap_s: float = 0.3      # ... between the mean of 2 scans and the mean of 2 scans this much older
++    dodge_near_m: float = 0.8     # only beams this close
++    assist_below_stop: bool = True  # also assist when the policy's arc has less than stop_m free, instead of
++                                    # stopping: a stopped car is what a walking cart runs into (T20)
+ 
+ 
+ class FrontGuard:
+@@ -201,8 +210,9 @@ class RecoveryGuard(FrontGuard):
+         self.route_steer = 0.0
+         self.back_steer = 0.0
+         self.t_moved = -np.inf
++        self.t_closer, self.closer_front = -np.inf, False
+         self.hist: deque = deque(maxlen=16)
+-        self.counts = {"wait": 0, "around": 0, "back": 0, "assist": 0}
++        self.counts = {"wait": 0, "around": 0, "back": 0, "assist": 0, "dodge": 0}
+         self._assisting = False
+ 
+     def _enter(self, mode: str, t: float) -> None:
+@@ -211,7 +221,7 @@ class RecoveryGuard(FrontGuard):
+             self.counts[mode] += 1
+         if mode == "wait":
+             self.hist.clear()
+-            self.t_moved = -np.inf
++            self.t_moved = self.t_closer = -np.inf
+ 
+     def _moving(self, t: float, angles, ranges) -> bool:
+         """Has the scan in front changed in the last moving_hold_s? Only valid with the car standing.
+@@ -224,6 +234,8 @@ class RecoveryGuard(FrontGuard):
+         r = np.where(np.isfinite(r) & (r > 0), r, np.nan)
+         if t - self.t_mode >= self.cfg.settle_s:
+             self.hist.append((t, r))
++        if self.cfg.dodge and len(self.hist) >= 4:
++            self._closer(t, angles)
+         if len(self.hist) >= 5:
+             recent = list(self.hist)[-3:]
+             old = [h for h in self.hist if h[0] <= recent[0][0] - 0.25][-3:]
+@@ -244,6 +256,31 @@ class RecoveryGuard(FrontGuard):
+                     self.t_moved = t
+         return t - self.t_moved <= self.cfg.moving_hold_s
+ 
++    def _closer(self, t: float, angles) -> None:
++        """Is something coming closer, in any direction? Mean of the last 2 scans against the mean of 2 scans
++        dodge_gap_s older: dodge_m (and 3.5 x the noise) nearer on moving_beams neighbouring beams, within
++        dodge_near_m. Faster than _moving (about 0.7 s after the stop instead of 0.9 s): a cart walking at
++        0.18 m/s covers 0.15 m in that time."""
++        h = list(self.hist)
++        recent = h[-2:]
++        old = [x for x in h if x[0] <= recent[0][0] - self.cfg.dodge_gap_s][-2:]
++        if len(old) < 2:
++            return
++        with warnings.catch_warnings():
++            warnings.simplefilter("ignore", RuntimeWarning)
++            r1 = np.nanmean(np.stack([x[1] for x in recent]), axis=0)
++            r0 = np.nanmean(np.stack([x[1] for x in old]), axis=0)
++        ok = np.isfinite(r1) & np.isfinite(r0) & (r1 < self.cfg.dodge_near_m)
++        thr = np.maximum(self.cfg.dodge_m, 3.5 * self.p.lidar_sigma(np.nan_to_num(r1)))
++        ch = ok & (r0 - r1 > thr)
++        run = ch.copy()
++        for k in range(1, self.cfg.moving_beams):
++            run &= np.roll(ch, -k)
++        if run.any():
++            self.t_closer = t
++            a = np.asarray(angles)[run]
++            self.closer_front = bool(np.mean(np.cos(a)) > 0)
++
+     def assist(self, angles, ranges, steer: float) -> float | None:
+         """The steering nearest to the policy's (within assist_steps) whose arc has route_m free, or None."""
+         for dstep in self.cfg.assist_steps:
+@@ -272,7 +309,7 @@ class RecoveryGuard(FrontGuard):
+         info = {"d_path": d, "index": j, "reason": ""}
+ 
+         if self.mode in ("go", "slow"):
+-            if c.stop_m <= d < c.slow_m:
++            if d < c.slow_m and (d >= c.stop_m or c.assist_below_stop):
+                 s_alt = self.assist(angles, ranges, steer)
+                 if s_alt is not None:
+                     if not self._assisting:
+@@ -315,6 +352,18 @@ class RecoveryGuard(FrontGuard):
+         if d >= c.route_m:                              # the policy's own way is clear: go
+             self.mode, self.t_go = "slow", t
+             return float(steer), min(float(throttle_pct), THROTTLE_MIN), {**info, "state": "slow"}
++        if c.dodge and t - self.t_closer <= 0.3:        # something is coming at the car: get out of its way
++            s_best, d_best, side = self.best_arc(angles, ranges)
++            if d_best >= c.route_m:
++                self.route_steer = s_best
++                self.counts["dodge"] += 1
++                self._enter("around", t)
++                return s_best, THROTTLE_MIN, {**info, "state": "around", "reason": "dodge"}
++            if self.closer_front and self.path_distance(angles, ranges, 0.0, backward=True) > c.rear_stop_m + 0.05:
++                self.back_steer = 0.0
++                self.counts["dodge"] += 1
++                self._enter("back", t)
++                return 0.0, -c.reverse_pct, {**info, "state": "back", "reason": "dodge"}
+         if waited < c.settle_s or (moving and waited < c.wait_moving_s):
+             return float(steer), 0.0, {**info, "state": "wait", "reason": "moving" if moving else "settle"}
+         if waited < c.wait_static_s and d <= c.resume_m:

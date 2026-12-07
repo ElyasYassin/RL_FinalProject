@@ -12,7 +12,7 @@ from .courses import Course, CourseConfig, generate_course
 from .dynamics import CarModel
 from .faults import NO_FAULTS, Faults, FaultState, sample_robust
 from .geometry import cull_segments, raycast, rect_corners, rect_hits_segments
-from .movers import all_segments, place_movers
+from .movers import all_segments, place_movers, place_walkers
 from .obs import bin_scan
 from .params import NOMINAL, CarParams, sample_params
 
@@ -43,6 +43,8 @@ class LegoCarEnv(gym.Env):
         and touching one is a collision (info["hit_mover"]).
       collision_margin: extra clearance (m) on each side of the car that already counts as a
         collision, so the policy learns to keep that much room.
+      walkers=(lo, hi) (T20): lo..hi carts that walk back and forth along the corridor like a person
+        in a hallway (legocar.movers.Walker), speed drawn from walker_speed (m/s).
     """
 
     metadata = {"render_modes": ["rgb_array", "human"], "render_fps": 10}
@@ -54,7 +56,8 @@ class LegoCarEnv(gym.Env):
                  physics_dt: float = 0.01, reward: RewardConfig = RewardConfig(),
                  nominal: CarParams = NOMINAL, render_mode: str | None = None,
                  movers: tuple[int, int] = (0, 0), mover_speed: tuple[float, float] = (0.08, 0.25),
-                 collision_margin: float = 0.0):
+                 collision_margin: float = 0.0, walkers: tuple[int, int] = (0, 0),
+                 walker_speed: tuple[float, float] = (0.10, 0.25)):
         assert n_raw_beams % n_beams == 0, "n_raw_beams must be a multiple of n_beams"
         self.dr_mode = dr_mode
         self.course_cfg = course
@@ -73,6 +76,8 @@ class LegoCarEnv(gym.Env):
         self.n_movers = (int(movers[0]), int(movers[1]))
         self.mover_speed = (float(mover_speed[0]), float(mover_speed[1]))
         self.collision_margin = float(collision_margin)
+        self.n_walkers = (int(walkers[0]), int(walkers[1]))
+        self.walker_speed = (float(walker_speed[0]), float(walker_speed[1]))
         self.control_dt = self.n_sub * physics_dt
         self.movers: list = []
         self._t = 0.0
@@ -196,6 +201,10 @@ class LegoCarEnv(gym.Env):
             self.movers = place_movers(self.course, n, speed, self.np_random)
         else:
             self.movers = []
+        if "movers" not in options and self.n_walkers[1] > 0:     # drawn after the crossing carts
+            n = int(self.np_random.integers(self.n_walkers[0], self.n_walkers[1] + 1))
+            speed = float(self.np_random.uniform(*self.walker_speed))
+            self.movers = self.movers + place_walkers(self.course, n, speed, self.np_random)
 
         self._idx, self._s, _ = self.course.project(xy)
         self._s_max = self._s

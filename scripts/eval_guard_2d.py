@@ -115,6 +115,9 @@ def main():
     ap.add_argument("--trials", type=int, default=5)
     ap.add_argument("--movers", type=int, default=1)
     ap.add_argument("--mover-speed", type=float, default=0.15)
+    ap.add_argument("--walkers", type=int, default=0, help="carts walking along the corridor (legocar/movers.py)")
+    ap.add_argument("--walker-speed", type=float, default=0.18)
+    ap.add_argument("--course-seed", type=int, default=7, help="for random presets (train, narrow, hallway)")
     ap.add_argument("--csv", default=None, help="default results/guard_2d_movers<N>[_wheels].csv")
     ap.add_argument("--isaac-wheels", action="store_true", help="score Isaac's wheel colliders too (see above)")
     ap.add_argument("--lidar-noise", action="store_true", help="datasheet lidar noise, seeded 20000+k as in Isaac")
@@ -125,11 +128,12 @@ def main():
     ctrls = [("ftg", None)] + [(Path(f).stem, OnnxPolicy(f)) for f in files]
     rows = []
     for cname in a.courses:
-        course = generate_course(np.random.default_rng(7), cname)
+        course = generate_course(np.random.default_rng(a.course_seed), cname)
         for k in range(a.trials):
             start = start_pose(course, np.random.default_rng(10_000 + k))
             movers = (movers_mod.place_movers(course, a.movers, a.mover_speed, np.random.default_rng(40_000 + k))
                       if a.movers else [])
+            movers += movers_mod.place_walkers(course, a.walkers, a.walker_speed, np.random.default_rng(50_000 + k))
             for name, pol in ctrls:
                 for mode in a.modes:
                     rows.append({"controller": name, "course": cname, "trial": k, "guard": mode,

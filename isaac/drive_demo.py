@@ -42,7 +42,7 @@ sys.path.insert(0, str(ROOT))
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--seed", type=int, default=7)
-ap.add_argument("--course", default="train", help="train | narrow | empty | tight | real_a | real_b")
+ap.add_argument("--course", default="train", help="train | narrow | empty | hallway | tight | real_a | real_b")
 ap.add_argument("--floor", default="vct", help="vct | checker | concrete | wood | carpet | asphalt (visual only)")
 ap.add_argument("--hold", type=float, default=None,
                 help="with --gui: seconds to show the result before exiting (default: wait for the window to close)")
@@ -58,6 +58,9 @@ ap.add_argument("--gui-wait", type=float, default=10.0, help="seconds parked bef
 ap.add_argument("--movers", type=int, default=0,
                 help="carts that slide back and forth across the corridor (isaac/movers.py); never seen in training")
 ap.add_argument("--mover-speed", type=float, default=0.15, help="peak cart speed, m/s (the car drives 0.21-0.52)")
+ap.add_argument("--walkers", type=int, default=0,
+                help="carts that walk back and forth ALONG the corridor, like a person in a hallway (legocar/movers.py)")
+ap.add_argument("--walker-speed", type=float, default=0.18, help="walking cart speed, m/s")
 ap.add_argument("--guard", nargs="?", const="stop", default=None, choices=("stop", "recover"),
                 help="front guard after the controller (legocar/guard.py). stop (the default with a bare --guard): "
                      "slow to 30 %% when something is in the path within 0.45 m of the bumper, stop within 0.15 m. "
@@ -315,8 +318,14 @@ def main():
                                      np.random.default_rng(40_000 + max(args.trial, 0)))
     if args.movers and len(movers) < args.movers:
         print(f"[demo] only {len(movers)} of {args.movers} movers fit on this course", flush=True)
+    walkers = movers_mod.place_walkers(course, args.walkers, args.walker_speed,
+                                       np.random.default_rng(50_000 + max(args.trial, 0)))
+    if args.walkers and len(walkers) < args.walkers:
+        print(f"[demo] only {len(walkers)} of {args.walkers} walkers fit on this course", flush=True)
+    n_cross = len(movers)
+    movers = movers + walkers                 # from here on both kinds are just "movers" (segments over time)
     ctrl_name = Path(args.policy).stem if POLICY else args.controller
-    run_name = (f"{tag}_{ctrl_name}" + (f"_m{len(movers)}" if movers else "")
+    run_name = (f"{tag}_{ctrl_name}" + (f"_m{n_cross}" if n_cross else "") + (f"_w{len(walkers)}" if walkers else "")
                 + (f"_t{args.trial}" if args.trial >= 0 else ""))
     out = Path(args.out) if args.out else HERE / "out" / run_name
     (out / "frames").mkdir(parents=True, exist_ok=True)
@@ -388,9 +397,11 @@ def main():
             art.apply_action(ArticulationAction(joint_velocities=np.zeros(4), joint_indices=i_wheel))
             return
         x, y, th, pos = pose()
-        for m, op in zip(movers, mover_ops):    # kinematic carts follow their USD transform
+        for m, (op, rop) in zip(movers, mover_ops):    # kinematic carts follow their USD transform
             c = m.center(state["t"])
             op.Set(Gf.Vec3d(float(c[0]), float(c[1]), 0.0))
+            if isinstance(m, movers_mod.Walker):          # walkers turn with the corridor
+                rop.Set(Gf.Vec3f(0.0, 0.0, float(np.degrees(m.heading_at(state["t"])))))
         # contacts, every physics step (a short scrape fits between two control steps)
         part = collided(course, x, y, th)
         mpart = None if part else hits_mover(movers, state["t"], x, y, th)
