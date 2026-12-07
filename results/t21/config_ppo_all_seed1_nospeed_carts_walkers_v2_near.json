@@ -1,0 +1,39 @@
+{
+  "algo": "ppo",
+  "dr": "all",
+  "seed": 1,
+  "steps": 3000000,
+  "n_envs": 8,
+  "course": "hallway",
+  "no_speed": true,
+  "val_every": 100000,
+  "val_episodes": 30,
+  "vec": "dummy",
+  "movers": [
+    0,
+    1
+  ],
+  "mover_speed": [
+    0.08,
+    0.25
+  ],
+  "collision_margin": 0.0,
+  "walkers": [
+    1,
+    3
+  ],
+  "walker_speed": [
+    0.1,
+    0.25
+  ],
+  "obs_version": 2,
+  "near_mover": -0.2,
+  "out": null,
+  "name": "ppo_all_seed1_nospeed_carts_walkers_v2_near",
+  "include_speed": false,
+  "commit": "b0446d5",
+  "obs_len": 114,
+  "wall_s": 5511,
+  "best_val_success": 0.5,
+  "best_val_progress": 0.727325025752725
+}

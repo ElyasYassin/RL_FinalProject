@@ -1,0 +1,97 @@
+controller,course,trial,guard,result,hit,part,progress,time_s
+ftg,hallway,0,none,collision,car_into_cart,body,0.355,11.8
+ftg,hallway,0,recover,collision,cart_into_car,body,0.348,12.2
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,0,none,collision,car_into_cart,rear-left wheel,0.411,9.2
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,0,recover,collision,cart_into_car,body,0.385,9.7
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,0,none,collision,cart_into_car,body,0.385,9.8
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,0,recover,collision,cart_into_car,body,0.383,9.9
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,0,none,collision,cart_into_car,rear-left wheel,0.529,13.7
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,0,recover,collision,cart_into_car,rear-right wheel,0.4,10.1
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,0,none,collision,car_into_cart,rear-left wheel,0.408,9.2
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,0,recover,collision,cart_into_car,body,0.39,9.3
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,0,none,collision,car_into_cart,rear-right wheel,0.202,4.2
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,0,recover,collision,cart_into_car,body,0.489,28.8
+ppo_all_seed0_nospeed,hallway,0,none,collision,car_into_cart,body,0.397,8.8
+ppo_all_seed0_nospeed,hallway,0,recover,collision,cart_into_car,body,0.39,9.3
+ppo_robust_seed1_nospeed,hallway,0,none,collision,car_into_cart,body,0.399,8.6
+ppo_robust_seed1_nospeed,hallway,0,recover,collision,cart_into_car,body,0.395,8.9
+ftg,hallway,1,none,collision,car_into_cart,body,0.499,16.6
+ftg,hallway,1,recover,timeout,,,0.601,60.0
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,1,none,collision,wall,rear-right wheel,0.643,15.4
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,1,recover,success,,,1.0,30.3
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,1,none,collision,car_into_cart,rear-left wheel,0.166,3.4
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,1,recover,collision,cart_into_car,rear-right wheel,0.487,20.6
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,1,none,collision,car_into_cart,front-left wheel,0.17,4.1
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,1,recover,collision,cart_into_car,body,0.497,18.7
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,1,none,collision,car_into_cart,rear-right wheel,0.505,11.6
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,1,recover,collision,cart_into_car,rear-right wheel,0.531,13.9
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,1,none,collision,car_into_cart,front-right wheel,0.5,11.7
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,1,recover,collision,cart_into_car,body,0.469,20.6
+ppo_all_seed0_nospeed,hallway,1,none,collision,wall,body,0.591,13.8
+ppo_all_seed0_nospeed,hallway,1,recover,collision,cart_into_car,rear-right wheel,0.581,14.5
+ppo_robust_seed1_nospeed,hallway,1,none,success,,,1.0,22.9
+ppo_robust_seed1_nospeed,hallway,1,recover,collision,cart_into_car,rear-right wheel,0.52,14.1
+ftg,hallway,2,none,collision,cart_into_car,rear-right wheel,0.547,18.2
+ftg,hallway,2,recover,collision,cart_into_car,rear-right wheel,0.546,18.2
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,2,none,collision,wall,front-right wheel,0.592,12.6
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,2,recover,collision,cart_into_car,body,0.855,46.3
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,2,none,collision,car_into_cart,front-left wheel,0.33,7.1
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,2,recover,collision,cart_into_car,front-left wheel,0.32,7.8
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,2,none,collision,car_into_cart,body,0.498,11.9
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,2,recover,collision,cart_into_car,body,0.328,8.4
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,2,none,collision,cart_into_car,rear-left wheel,0.543,11.6
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,2,recover,collision,cart_into_car,front-left wheel,0.508,11.7
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,2,none,collision,cart_into_car,rear-left wheel,0.541,11.6
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,2,recover,collision,cart_into_car,front-left wheel,0.527,11.5
+ppo_all_seed0_nospeed,hallway,2,none,collision,cart_into_car,rear-left wheel,0.522,11.2
+ppo_all_seed0_nospeed,hallway,2,recover,collision,cart_into_car,front-left wheel,0.508,11.1
+ppo_robust_seed1_nospeed,hallway,2,none,collision,car_into_cart,front-left wheel,0.524,11.1
+ppo_robust_seed1_nospeed,hallway,2,recover,collision,cart_into_car,rear-left wheel,0.336,8.0
+ftg,hallway,3,none,collision,cart_into_car,body,0.355,13.6
+ftg,hallway,3,recover,collision,cart_into_car,body,0.35,13.9
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,3,none,collision,cart_into_car,rear-left wheel,0.524,11.8
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,3,recover,success,,,1.0,44.0
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,3,none,collision,cart_into_car,front-left wheel,0.503,11.0
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,3,recover,success,,,1.0,40.6
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,3,none,collision,car_into_cart,rear-right wheel,0.385,9.6
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,3,recover,collision,cart_into_car,rear-right wheel,0.543,18.2
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,3,none,collision,cart_into_car,rear-left wheel,0.525,11.5
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,3,recover,collision,cart_into_car,front-left wheel,0.507,25.2
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,3,none,collision,cart_into_car,rear-left wheel,0.521,12.1
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,3,recover,collision,cart_into_car,front-right wheel,0.51,17.5
+ppo_all_seed0_nospeed,hallway,3,none,collision,car_into_cart,front-right wheel,0.318,6.7
+ppo_all_seed0_nospeed,hallway,3,recover,collision,cart_into_car,rear-right wheel,0.531,18.1
+ppo_robust_seed1_nospeed,hallway,3,none,collision,car_into_cart,front-left wheel,0.513,11.1
+ppo_robust_seed1_nospeed,hallway,3,recover,collision,cart_into_car,front-left wheel,0.501,11.0
+ftg,hallway,4,none,collision,wall,body,0.593,21.4
+ftg,hallway,4,recover,timeout,,,0.58,60.0
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,4,none,collision,car_into_cart,body,0.498,12.1
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,4,recover,collision,cart_into_car,front-right wheel,0.5,28.4
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,4,none,collision,wall,front-left wheel,0.592,16.3
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,4,recover,timeout,,,0.57,60.0
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,4,none,collision,car_into_cart,front-left wheel,0.263,7.1
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,4,recover,collision,cart_into_car,rear-left wheel,0.546,19.2
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,4,none,collision,car_into_cart,body,0.497,11.2
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,4,recover,collision,cart_into_car,front-left wheel,0.503,19.9
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,4,none,collision,car_into_cart,body,0.498,11.8
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,4,recover,collision,cart_into_car,rear-right wheel,0.254,59.2
+ppo_all_seed0_nospeed,hallway,4,none,collision,car_into_cart,body,0.514,11.4
+ppo_all_seed0_nospeed,hallway,4,recover,success,,,1.0,31.2
+ppo_robust_seed1_nospeed,hallway,4,none,collision,cart_into_car,front-right wheel,0.5,11.2
+ppo_robust_seed1_nospeed,hallway,4,recover,collision,cart_into_car,body,0.691,41.3
+ftg,hallway,5,none,collision,wall,body,0.591,21.3
+ftg,hallway,5,recover,timeout,,,0.581,60.0
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,5,none,collision,wall,front-right wheel,0.669,14.7
+ppo_all_seed0_nospeed_carts_walkers_near,hallway,5,recover,collision,cart_into_car,body,0.86,27.0
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,5,none,collision,cart_into_car,front-left wheel,0.164,3.5
+ppo_all_seed0_nospeed_carts_walkers_v2_near,hallway,5,recover,collision,cart_into_car,front-left wheel,0.154,4.2
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,5,none,collision,car_into_cart,rear-left wheel,0.175,4.2
+ppo_all_seed1_nospeed_carts_walkers_near,hallway,5,recover,collision,cart_into_car,rear-left wheel,0.159,5.3
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,5,none,success,,,1.0,22.7
+ppo_all_seed1_nospeed_carts_walkers_v2_near,hallway,5,recover,success,,,1.0,25.9
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,5,none,success,,,1.0,21.9
+ppo_all_seed2_nospeed_carts_walkers_v2_near,hallway,5,recover,success,,,1.0,27.0
+ppo_all_seed0_nospeed,hallway,5,none,collision,wall,front-left wheel,0.593,13.1
+ppo_all_seed0_nospeed,hallway,5,recover,collision,cart_into_car,body,0.776,32.6
+ppo_robust_seed1_nospeed,hallway,5,none,collision,car_into_cart,front-left wheel,0.168,3.3
+ppo_robust_seed1_nospeed,hallway,5,recover,collision,cart_into_car,front-left wheel,0.16,3.8

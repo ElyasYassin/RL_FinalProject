@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "isaac"))
 
 from legocar.courses import generate_course  # noqa: E402
-from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees  # noqa: E402
+from legocar.deploy import ObsBuilder, OnnxPolicy, car_to_raw_degrees, throttle_from_action  # noqa: E402
 from legocar.dynamics import CarModel  # noqa: E402
 from legocar.ftg import follow_the_gap  # noqa: E402
 from legocar.geometry import cull_segments, raycast  # noqa: E402
@@ -60,12 +60,13 @@ def start_pose(course, rng):
 def controller(policy):
     if policy is None:
         return lambda r, v: follow_the_gap(beam_centers(N_BEAMS), bin_scan(RAW_OFFSETS, r, N_BEAMS, OBS_MAX))[0]
-    builder = ObsBuilder(policy.include_speed, FORWARD_DEG)
+    builder = ObsBuilder(policy.include_speed, FORWARD_DEG, version=policy.version)
 
     def ctrl(r, v):
         a = policy(builder.build(RAW_DEG, r, v if policy.include_speed else None))
         builder.record(a)
         return np.asarray(a, dtype=np.float64)
+    ctrl.version = policy.version     # obs_version 2 (T21): 3 scans and a stop action
     return ctrl
 
 
@@ -86,7 +87,7 @@ def run(course, start, movers, policy, mode, seconds=60.0, wheels=False, noise_r
             r = r + noise_rng.normal(0, 1, N_RAW) * p.lidar_sigma(r)
             r = np.where(r < p.lidar_min_range, 0.0, r)
         a = ctrl(r, max(car.v, 0.0))
-        st, thr = float(a[0]), 30.0 + (float(np.clip(a[1], -1, 1)) + 1.0) * 15.0
+        st, thr = float(a[0]), throttle_from_action(a[1], getattr(ctrl, "version", 1))
         if guard:
             st, thr, _ = guard(st, thr, RAW_OFFSETS, r, t)
         car.send(st, thr)
