@@ -38,7 +38,7 @@ class TurnAround:
     def __init__(self, guard, leg_m: float = 0.30, target_deg: float = 150.0, max_s: float = 45.0,
                  trigger_s: float = 15.0, min_progress_m: float = 0.30, busy_frac: float = 0.7,
                  settle_s: float = 0.45, leg_s: float = 3.0, pct: float = 30.0, end_m: float = 0.08,
-                 blocked_s: float = 3.0, exit_m: float = 0.40, unwedge_m: float = 0.15, max_unwedge: int = 2):
+                 blocked_s: float = 3.0, exit_m: float = 0.40, unwedge_m: float = 0.15, max_unwedge: int = 0):
         self.g = guard
         self.leg_m, self.target, self.max_s = leg_m, math.radians(target_deg), max_s
         self.trigger_s, self.min_progress_m, self.busy_frac = trigger_s, min_progress_m, busy_frac

@@ -114,8 +114,11 @@ class GuardConfig:
 # (it had 0.25 m, route_m, again) and the guard swung the nose the way the policy wanted, towards the canister,
 # with plenty of room on the left. So after a back-up the policy gets the car back only with 0.45 m free on its
 # way, else the guard drives the freest arc first, and from the second back-up in a row it swings to the open side.
-REAL_CAR = GuardConfig(slow_m=0.22, stop_m=0.10, resume_m=0.15, route_m=0.25, back_options=(1.0, 0.5, 0.0, -0.5, -1.0),
-                       after_back_m=0.20, open_side_from=1)
+# 2026-12-06 23:20: on the car the user found these back-up changes worse than before, so REAL_CAR is back to the
+# 21:30 behaviour; the options stay here for tests (REAL_CAR_RECOVERY).
+REAL_CAR = GuardConfig(slow_m=0.22, stop_m=0.10, resume_m=0.15, route_m=0.25)
+REAL_CAR_RECOVERY = GuardConfig(slow_m=0.22, stop_m=0.10, resume_m=0.15, route_m=0.25,
+                                back_options=(1.0, 0.5, 0.0, -0.5, -1.0), after_back_m=0.20, open_side_from=1)
 
 
 class FrontGuard:
