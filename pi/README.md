@@ -112,6 +112,23 @@ was pressed before the Pi had connected (the hub does not advertise while its pr
 to stop the program, wait 15 s, and press again. Logs: `logs/autodrive_<date>.log` and the usual run logs.
 `car_loop.py --wait-button` is what the service runs (`pi/autodrive.sh`, `pi/legocar.service`).
 
+### Load a new model, step by step
+
+1. Switch the Pi on (and the hub, if you want to drive straight after). Give the Pi about a minute to boot
+   and join the Wi-Fi.
+2. On the PC, open a terminal in this branch's folder (`jason/T5-pi-loop`; it has `pi/push_to_pi.py` and
+   the car code) and use the Python that has `paramiko` (the training venv has it).
+3. Copy the model: `python pi/push_to_pi.py --host <Pi address> <folder>/<name>.onnx`. The `.json` with the
+   same name must sit next to the `.onnx`. This copies the car code and the model to the Pi, makes the model
+   the current one, and restarts the service (a drive in progress stops).
+4. Check: `python pi/push_to_pi.py --host <Pi address> --status`. It should say `active`, `enabled`, the
+   model's file name, and end with "press the hub button to drive". About 30 s after a restart is normal;
+   if it keeps saying the hub was not found, press the hub button once, wait 15 s, and check again.
+5. Put the car down with room around it and press the hub button to drive; press it again to stop.
+
+Back to an earlier model: the same command with that `.onnx` (T21, the one on the car since 2026-12-06:
+`policies/ppo_t21_mix_cont.onnx` here). Models already on the Pi stay in its `policies/` folder.
+
 ## On the floor (2026-12-06, data/real_runs/)
 
 - Three policy runs (`car_loop.py`, `ppo_all_seed0_nospeed`, guard `recover`), 8-20 s each, about 5 m in
