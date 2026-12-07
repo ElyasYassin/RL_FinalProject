@@ -9,8 +9,8 @@ Owners marked *(proposed)* haven't been confirmed yet; the person can accept or 
 | T1 | Measure steering lock-to-lock time (video or steering-motor encoder) | Jason | done | `jason/T5-pi-loop`, `data/hub_bench/` | Lock to lock 0.36 s (steer_rate ~5.6/s); proposed to Elyas, params.py unchanged until agreed |
 | T2 | Can the Pi read wheel speed from the hub while driving? | Jason | done | `jason/T5-pi-loop` | Yes: rear + front motor deg/s at ~19 Hz from `pi/hub_program.py`; units in log-jason 2026-12-06 |
 | T3 | Confirm lidar side offset (photos say about 0, checklist says 85 mm) and front/rear overhang | Jason *(proposed)* | todo | | |
-| T4 | 2-min stationary lidar log facing a wall at about 1 m | Jason *(proposed)* | todo | | Dropout rate, which angle is forward, which way angles increase, self-occlusion |
-| T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason | doing | PR #9 (`jason/T5-pi-loop`, stacked on #6) | Loop, hub program and rack tests done; car not driven yet (needs T4 forward angle) |
+| T4 | 2-min stationary lidar log facing a wall at about 1 m | Jason | done | `1438696` (PR #9), `data/lidar_forward/` | Forward = raw 0, clockwise; car part seen at raw 126-140; dropout 0.02-0.43 %. The 2-min log at 1 m was not taken |
+| T5 | Pi inference script: scan → `legocar.obs.bin_scan` → policy → BLE command at 10 Hz | Jason | doing | PR #9 (`jason/T5-pi-loop`, stacked on #6) | Loop, hub program and rack tests done; forward angle set (T4); car not driven yet |
 | T6 | Run `legocar/ftg.py` on the real car (baseline) | Jason *(proposed)* | todo | | Same code as the sim baseline |
 | T7 | PPO/SAC training script (Stable-Baselines3) | Elyas | review | `elyas/T7-train` | Supports 43 (speed) and 42 (`--no-speed`). Pilot PPO: 57–67% val success at 1M steps |
 | T8 | Training runs: PPO × {none, sensor, dynamics} × 3 seeds; SAC × none × 3 seeds | Elyas | doing | | Tier A (car candidates, seed 0) running since 11:45 Sat; tier B overnight | Sat Dec 5 |

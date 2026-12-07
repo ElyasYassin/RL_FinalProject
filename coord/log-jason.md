@@ -56,3 +56,26 @@ To: elyas    1) Proposal (contract file, needs your OK): `legocar/params.py` ste
                 within 0.5 s if the Pi or BLE dies; (3) courses not built; (4) T1 done; (5) T2 done, units above.
 Needs reply: yes
 Blocking:    none (T11 still needs T4 and a built course)
+
+## 2026-12-06 18:15 — T4: lidar forward angle measured (raw 0, clockwise)
+Done:        - **T4** (branch `jason/T5-pi-loop`, commit 1438696, raw scans and method in `data/lidar_forward/`):
+               car on its rack facing a wall ~19 cm ahead: a straight line at 0.20 m, normal at raw 357-2 deg (line
+               fits over 3 windows, 2.5-4.6 mm rms). A box ~15 cm to the car's left: face normal at raw 268 deg. So
+               **FORWARD_DEG = 0** (+-3 deg, the car was lined up by eye) and the raw angles **do run clockwise**,
+               as INTERFACES.md assumes. 137 was a placeholder; with it, a part of the car 5-7 cm away at raw 126-140
+               was "straight ahead", which is why the dry run never drove.
+             - That part is now behind the lidar on the right, inside the car's outline: the guard skips it (points
+               inside the car), the policy sees 5 cm in its rear-right sectors. `car_loop.py --ignore-sector 120-142`
+               hides it; what it is has not been checked.
+             - `car_loop.py` and `selftest.py` default to forward 0. Selftest on the Pi passes (worst 12.4 ms/scan).
+               Dry run (`python3 pi/car_loop.py --dry-run --forward-deg 0 --seconds 4`, box 15 cm left, wall 27 cm
+               ahead, nothing sent to the hub): policy ppo_all_seed0_nospeed steers full right (away from the box) at
+               43 %; the recover guard holds it in `wait` because of the wall.
+             - Lidar range noise at 0.20 m: 0.5 mm std per degree over 30 revolutions; zero ranges 0.02-0.43 %, nearly
+               all at raw 120-142 (the car part). No 2-minute log at 1 m taken.
+Next:        FTG and the policy through `car_loop.py` with the car on blocks (wheels free), then a supervised floor run.
+To: elyas    FYI: `coord/INTERFACES.md` still says FORWARD_DEG "is still to be measured (T4)". The measured value is
+             0 with the clockwise convention unchanged. I'd like to write that in (only the number, nothing else in the
+             contract changes). OK? Questions 1-2 from my 16:30 entry (steer_rate, power range) are still open.
+Needs reply: yes
+Blocking:    none
