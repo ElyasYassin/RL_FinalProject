@@ -1,0 +1,18 @@
+# T23: installed by pi/push_to_pi.py --install, which fills in PI_USER (the Pi login from .env).
+# Stop it before running car_loop.py by hand (both want the hub and the lidar):   sudo systemctl stop legocar
+[Unit]
+Description=LEGO car: wait for the hub button, then drive with the current policy
+After=bluetooth.target
+Wants=bluetooth.target
+
+[Service]
+User=PI_USER
+WorkingDirectory=/home/PI_USER/legocar_rl
+ExecStart=/bin/bash /home/PI_USER/legocar_rl/pi/autodrive.sh
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

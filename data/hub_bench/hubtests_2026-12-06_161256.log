@@ -1,0 +1,47 @@
+== drive test (rack, wheels in the air)
+[hub] scanning for 'Pybricks Hub' ...
+[hub] connected to 13:49:11:31:6C:B6
+[hub] program not running: starting it over BLE (the steering calibrates, wheels do not turn)
+[hub] program running
+
+536 samples, raw telemetry in /home/amma/legocar_rl/logs/drive_test_20261206_161334.npz
+ power rear deg/s front deg/s wheel m/s  63 % at  90 % at
+   20%        386         415     0.173    151 ms    330 ms
+    0%          0           0     0.000    257 ms    257 ms
+   30%        504         524     0.225    226 ms    343 ms
+    0%          0           0     0.000    220 ms    278 ms
+   45%        651         644     0.291    192 ms    194 ms
+    0%          0           0     0.000    187 ms    307 ms
+   60%        820         877     0.367    217 ms    277 ms
+    0%          0           0     0.000    211 ms    330 ms
+  -30%       -496        -534    -0.222    242 ms    302 ms
+    0%          0           0     0.000    197 ms    255 ms
+
+watchdog: driving at 500 deg/s, last command at 0; hub power 0 reported at 469 ms, motor under 10 % at 709 ms
+battery 7206-7286 mV during the test
+
+== full bench (steering timing, latency) with Wi-Fi on 5 GHz
+[hub] scanning for 'Pybricks Hub' ...
+[hub] connected to 2A:F9:48:57:55:06
+[hub] program not running: starting it over BLE (the steering calibrates, wheels do not turn)
+[hub] program running
+
+== 1. telemetry: 19.3 DATA/s; latest: motor 0 deg/s, steering 0 deg, extra {'front_dps': 0.0, 'yaw_rate_dps': -0.0001595914, 'heading_deg': -0.1192397, 'battery_mv': 7208.0, 'power_pct': 0.0, 'hub_ms': 3017.0}
+   acks so far: 4, last ('l000', 83)
+
+== 2. steering timing
+330 DATA samples, every 60 ms (median)
+r100: -111 -> +109 deg, dead time 172 ms, travel to 90 % 302 ms
+l100: +110 -> -111 deg, dead time 90 ms, travel to 90 % 301 ms
+r100: -111 -> +109 deg, dead time 66 ms, travel to 90 % 359 ms
+l100: +111 -> -111 deg, dead time 104 ms, travel to 90 % 357 ms
+r100: -111 -> +111 deg, dead time 78 ms, travel to 90 % 301 ms
+l100: +111 -> -111 deg, dead time 173 ms, travel to 90 % 300 ms
+mean dead time 114 ms (includes up to one telemetry interval), lock to lock about 0.36 s -> steer_rate about 5.6 normalized units/s (params.py placeholder 4.0); travel 221 motor deg
+
+== 3. latency
+4 B, response      write    74 ms   command -> DATA shows it   217 ms (min  194, max  288, missed 0)   round trip to ack   81 ms (min  73)
+8 B, response      write    69 ms   command -> DATA shows it   212 ms (min  197, max  255, missed 0)   round trip to ack   76 ms (min  71)
+8 B, no response   write     3 ms   command -> DATA shows it   213 ms (min  195, max  258, missed 0)   round trip to ack   76 ms (min  74)
+
+battery at the end 7203 mV
