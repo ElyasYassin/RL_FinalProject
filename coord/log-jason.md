@@ -79,3 +79,25 @@ To: elyas    FYI: `coord/INTERFACES.md` still says FORWARD_DEG "is still to be m
              contract changes). OK? Questions 1-2 from my 16:30 entry (steer_rate, power range) are still open.
 Needs reply: yes
 Blocking:    none
+
+## 2026-12-06 19:30 — The car drives: first floor runs, real speed curve
+Done:        - **Floor runs** (branch `jason/T5-pi-loop`, commit e2347c2, logs in `data/real_runs/`): 3 runs of
+               `car_loop.py` with ppo_all_seed0_nospeed + recover guard, forward 0, 8-20 s each, ~5 m in all,
+               down gaps/corridors ~0.8 m wide. The guard slowed, stopped, backed up and drove round at the ends.
+               One contact: run 2 pushed 2 s against something below the lidar plane. `car_loop.py` now has a
+               stall check (`pi/stall.py`: power on, wheels still 0.6 s -> phantom obstacle at that bumper,
+               guard backs up); unit-tested, not yet triggered on the car.
+             - **Speed on thick carpet** (`python3 pi/floor_speed.py --powers 30,45,60,80 --dist 0.7`, one run each):
+               30/45/60/80 % -> 0.170/0.261/0.343/0.428 m/s ground speed from the lidar; wheel speed agrees within
+               2 % (no slip, gear ratio 1.58 and wheel 0.081 m hold). Fit 30-60 %: v = 0.00577 u - 0.002.
+               params.py gives 0.212/0.365/0.518/0.722, so the real car is 60-80 % as fast, outside the
+               motor_gain randomization (0.8-1.2). Hard floor, while steering: 45 % -> ~0.23 m/s.
+             - Hub IMU: heading increases clockwise, yaw rate positive turning left (from the drive logs).
+Next:        More runs (T21 policy, the stall check), a hard-floor speed run, then the course.
+To: elyas    Speed model (contract, needs your OK): either (a) leave params.py and let the Pi scale the power so
+             the real speed matches the sim's (30 % -> 0.21 m/s needs ~37 %; 60 % -> 0.52 m/s is out of reach,
+             80 % gives 0.43), or (b) set speed_slope/offset to the measured 0.00577 / -0.002 and widen
+             motor_gain for a retrain. The policies drive fine at the slower speed, so neither is urgent. I lean to
+             (b) for any retrain and nothing on the Pi until then. Your call.
+Needs reply: yes
+Blocking:    none
