@@ -6,6 +6,9 @@
 Everything between the scan and the command is legocar/deploy.py (coord/INTERFACES.md) and
 legocar/guard.py, the same code the 2D and Isaac evaluations ran. Safety:
 - no new scan for 0.3 s -> stop command (watchdog); none for 1.5 s -> stop and quit;
+- dead end (the guard stuck, or no progress for 10 s while it keeps stopping the car): pi/turnaround.py turns
+  the car round in legs of 0.3 m at 30 % (each ends 8 cm before anything), then hands back to the policy;
+- pressing the hub button ends its program: the loop sees that and stops; SIGTERM stops it cleanly too;
 - power on but both drive motors still for 0.6 s (pi/stall.py) -> something the lidar can't see: a row of
   phantom points is remembered at that bumper and added to every later scan, and RecoveryGuard backs up;
 - any exception, Ctrl-C, or the end of --seconds -> stop and straighten (twice), then disconnect;
@@ -37,10 +40,11 @@ from legocar.deploy import ObsBuilder, OnnxPolicy, raw_to_car_angles, to_command
 from legocar.guard import FrontGuard, RecoveryGuard  # noqa: E402
 from lidar import Lidar, resample  # noqa: E402
 from stall import Odometry, StallCheck, StallMemory  # noqa: E402
+from turnaround import TurnAround  # noqa: E402
 
 FORWARD_DEG = 0.0      # raw lidar angle of the nose, measured 2026-12-06 (data/lidar_forward/); was 137, a placeholder
 EXTRA_COLS = ("front_dps", "yaw_rate_dps", "heading_deg", "battery_mv", "power_pct", "hub_ms")   # new hub program
-STATE_CODE = {"go": 0, "slow": 1, "assist": 2, "wait": 3, "around": 4, "back": 5, "stop": 6, "watchdog": 7}
+STATE_CODE = {"go": 0, "slow": 1, "assist": 2, "wait": 3, "around": 4, "back": 5, "stop": 6, "watchdog": 7, "turn": 8}
 
 
 def parse_sectors(specs):
@@ -60,6 +64,8 @@ def mask(raw_deg, r, sectors, min_range):
 
 
 async def main(a):
+    import signal
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)   # kill -> clean stop
     pol = OnnxPolicy(a.policy)
     ob = ObsBuilder(include_speed=pol.include_speed, forward_deg=a.forward_deg)
     guard = {"none": None, "stop": FrontGuard(), "recover": RecoveryGuard()}[a.guard]
@@ -88,6 +94,7 @@ async def main(a):
     stall_mem = StallMemory(forward_deg=a.forward_deg)
     use_stall = hub is not None and not a.no_stall
     n_stalls, last_thr = 0, 0.0
+    turn = TurnAround(guard) if (use_stall and isinstance(guard, RecoveryGuard) and not a.no_turn) else None
 
     rows, scans = [], []
     t0 = time.monotonic()
@@ -96,6 +103,9 @@ async def main(a):
     reason = "time up"
     try:
         while time.monotonic() - t0 < a.seconds:
+            if hub and (hub.program_running is False or not hub.client.is_connected):
+                reason = "hub program ended (button) or BLE lost"
+                break
             got = await loop.run_in_executor(None, lid.wait, 0.3)
             now = time.monotonic()
             if not got:
@@ -123,7 +133,9 @@ async def main(a):
                     print(f"[car] {now - t0:6.2f}s STALL {'ahead' if stalled > 0 else 'behind'}: power on, wheels still "
                           f"for {stall_check.hold_s} s; remembering an obstacle at the {'nose' if stalled > 0 else 'rear'}",
                           flush=True)
-                    if isinstance(guard, RecoveryGuard):
+                    if turn is not None and turn.active:
+                        turn.on_stall(now - t0, odo.x, odo.y)
+                    elif isinstance(guard, RecoveryGuard):
                         if stalled > 0 and guard.backups < guard.cfg.max_backups:
                             guard.backups += 1
                             guard.back_steer = 0.0
@@ -141,8 +153,26 @@ async def main(a):
             steer, thr = to_command(act)
             thr = min(thr, a.max_throttle)
             info = {"state": "go", "d_path": np.inf}
-            if guard is not None:
-                steer, thr, info = guard(steer, thr, raw_to_car_angles(raw_deg, a.forward_deg), r, now - t0)
+            car_ang = raw_to_car_angles(raw_deg, a.forward_deg)
+            out = None
+            if turn is not None and turn.active:
+                out = turn.step(now - t0, odo.x, odo.y, odo.yaw, car_ang, r)
+                if out is None:
+                    print(f"[car] {now - t0:6.2f}s turn-around done ({turn.last}, {np.degrees(turn.turned):.0f} deg)", flush=True)
+                    if turn.fails >= 2:
+                        if hub:
+                            await hub.stop()
+                        reason = "stuck, needs help (two turn-arounds in a row did not finish)"
+                        break
+            if out is not None:
+                steer, thr, info = out
+            elif guard is not None:
+                steer, thr, info = guard(steer, thr, car_ang, r, now - t0)
+                if turn is not None and turn.watch(now - t0, odo.x, odo.y, info["state"], info.get("reason", "")):
+                    turn.start(now - t0, odo.x, odo.y, odo.yaw, car_ang, r)
+                    print(f"[car] {now - t0:6.2f}s DEAD END ({info['state']} {info.get('reason', '')}): turning around "
+                          f"{'left' if turn.dir > 0 else 'right'}", flush=True)
+                    steer, thr, info = turn.step(now - t0, odo.x, odo.y, odo.yaw, car_ang, r)
             if hub:
                 await hub.drive(steer, thr)
             last_thr = thr
@@ -176,7 +206,8 @@ async def main(a):
         np.savez(logdir / f"{name}.npz", log=arr, cols=np.array(cols), **extra)
         meta = {"policy": a.policy, "guard": a.guard, "dry_run": a.dry_run, "forward_deg": a.forward_deg,
                 "ignore_sector": a.ignore_sector, "min_range": a.min_range, "max_throttle": a.max_throttle,
-                "steps": len(rows), "end": reason, "stalls": n_stalls, "stall_check": bool(use_stall), "lidar_scans": lid.n_scans, "lidar_bad_crc": lid.bad_crc,
+                "steps": len(rows), "end": reason, "stalls": n_stalls, "stall_check": bool(use_stall),
+                "turnarounds": turn.count if turn else None, "lidar_scans": lid.n_scans, "lidar_bad_crc": lid.bad_crc,
                 "states": {k: int(np.sum(arr[:, 5] == v)) for k, v in STATE_CODE.items() if np.any(arr[:, 5] == v)},
                 "scan_to_cmd_ms_mean": float(np.nanmean(arr[:, 9])) if len(arr) else None,
                 "hub_write_ms_mean": float(np.mean(hub.write_ms)) if hub and hub.write_ms else None,
@@ -203,6 +234,7 @@ if __name__ == "__main__":
                     help="write commands with response (~78 ms each, blocks the loop); default without (3 ms; resent every scan)")
     ap.add_argument("--print-every", type=float, default=0.5)
     ap.add_argument("--save-scans", action="store_true")
+    ap.add_argument("--no-turn", action="store_true", help="no turn-around at dead ends (pi/turnaround.py)")
     ap.add_argument("--no-stall", action="store_true",
                     help="no stall check (pi/stall.py: power on but wheels still for 0.6 s -> obstacle at the bumper)")
     ap.add_argument("--logdir", default=str(ROOT / "logs"))
