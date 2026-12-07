@@ -58,6 +58,10 @@ def main():
     ap.add_argument("--init", default=None,
                     help="T21: keep training this SB3 model (.zip) instead of starting from scratch (same algo and "
                          "observation length). Reward normalization starts afresh; the step count starts at 0")
+    ap.add_argument("--n-beams", type=int, default=36, help="T22: lidar sectors in the observation (36 = 10 deg each)")
+    ap.add_argument("--raw-beams", type=int, default=None, help="T22: simulated raw rays (default 180, 360 if n-beams > 36)")
+    ap.add_argument("--nominal", choices=["nominal", "real"], default="nominal",
+                    help="T22: centre of the randomization: params.NOMINAL, or calib.REAL_20261206 (measured on the car)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -79,6 +83,14 @@ def main():
     if a.walkers[1] > 0:
         env_kw |= {"walkers": tuple(a.walkers), "walker_speed": tuple(a.walker_speed)}
         name += "_walkers"
+    if a.n_beams != 36:
+        raw = a.raw_beams or 360
+        env_kw |= {"n_beams": a.n_beams, "n_raw_beams": raw}
+        name += f"_b{a.n_beams}"
+    if a.nominal != "nominal":
+        from legocar.calib import NOMINALS
+        env_kw["nominal"] = NOMINALS[a.nominal]
+        name += f"_{a.nominal}"
     if a.course != "train":
         name += "_" + a.course.replace("+", "-")     # T21: e.g. _train-narrow-hallway (one preset per episode)
     if a.init:
@@ -96,6 +108,7 @@ def main():
     env = VecNormalize(env, norm_obs=False, norm_reward=True, gamma=0.99)
 
     cfg = vars(a) | {"name": name, "include_speed": include_speed, "n_envs": n_envs, "val_every": val_every,
+                     "n_beams": a.n_beams, "n_raw_beams": env_kw.get("n_raw_beams", 180),
                      "commit": git_commit(), "obs_len": int(env.observation_space.shape[0])}
     (out / "config.json").write_text(json.dumps(cfg, indent=2))
     print(f"training {name}: {cfg}", flush=True)

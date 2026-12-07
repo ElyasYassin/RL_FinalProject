@@ -40,6 +40,10 @@ PRESETS = {
                            arc_angle_deg=(70.0, 110.0), length=(7.0, 10.0),
                            obstacle_density=0.1, min_gap=0.40),
     "empty": CourseConfig(obstacle_density=0.0),
+    # T22: corridors like the passages at home (0.6-0.85 m measured by the car's lidar), no boxes (a box would
+    # leave less than min_gap). Bends of 0.6-0.95 m radius: the car turns at 0.6 m at full lock.
+    "tight": CourseConfig(width=(0.55, 0.75), straight=(0.5, 1.5), arc_radius=(0.6, 0.95), arc_angle_deg=(60.0, 110.0),
+                          length=(7.0, 10.0), obstacle_density=0.0),
     # T20: a long hallway (wide, long straights, gentle bends, few boxes) for carts walking along it
     "hallway": CourseConfig(width=(1.0, 1.2), straight=(1.8, 3.0), arc_radius=(0.9, 1.5), arc_angle_deg=(30.0, 80.0),
                             length=(9.0, 12.0), obstacle_density=0.04),
