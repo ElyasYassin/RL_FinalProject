@@ -12,6 +12,8 @@ Runs on the car's Raspberry Pi 4B (Ubuntu 24.04, Python 3.12, user `amma`). Lida
 | `bench.py` | rack test over one BLE connection: telemetry, steering timing, latency (`--quick`: telemetry only) |
 | `hub_test.py`, `steer_timing.py`, `ble_latency.py` | the same tests one at a time (each new connection needs a press of the hub button) |
 | `drive_test.py` | rack test of the drive motors (wheels in the air): power steps, reverse, the 0.5 s watchdog |
+| `push_to_pi.py` | (PC) copies the code and a policy to the Pi; installs and controls the start-up service |
+| `autodrive.sh`, `legocar.service` | start-up service: wait for the hub button, drive with the current policy |
 | `floor_speed.py` | straight runs at set powers: ground speed from the lidar against wheel speed |
 | `stall.py` | stall check and remembered phantom obstacles, used by `car_loop.py` |
 | `lidar_dump.py` | saves raw lidar revolutions (T4 data) |
@@ -88,6 +90,23 @@ Copy `legocar/`, `policies/` and `pi/` into one folder on the Pi (`~/legocar_rl`
   at 7.2 V battery. The sim drives 0.21-0.52 m/s; with `car_loop.py --max-throttle 60` the car cannot
   exceed about 0.37 m/s even unloaded.
   - Watchdog: 0.47 s after the last command the hub reports power 0; the motor is under 10 % at 0.71 s.
+
+## Start-up service and copying a model to the Pi (T23)
+
+On the PC, from the repo (needs the `.env` with the Pi login, and `paramiko`):
+
+    python pi/push_to_pi.py --install policies/<name>.onnx   # first time: code, policy, and the start-up service
+    python pi/push_to_pi.py policies/<name>.onnx             # later: new code and/or model; restarts the service
+    python pi/push_to_pi.py --status                         # is it running, which model, last log lines
+    python pi/push_to_pi.py --stop                           # before running car_loop.py by hand; --start after
+
+On the car: switch the Pi and the hub on and wait about 15 s (the Pi boots, the service connects to the hub).
+**Press the hub button to drive; press it again to stop.** Nothing moves before the press. The service drives
+with the model named in `policies/current.txt` (push_to_pi.py writes it), guard `recover`, stall check and
+turn-around on, for at most 30 min per press, and ends a drive by itself if the car is stuck. If the button
+was pressed before the Pi had connected (the hub does not advertise while its program runs), press it once
+to stop the program, wait 15 s, and press again. Logs: `logs/autodrive_<date>.log` and the usual run logs.
+`car_loop.py --wait-button` is what the service runs (`pi/autodrive.sh`, `pi/legocar.service`).
 
 ## On the floor (2026-12-06, data/real_runs/)
 

@@ -67,7 +67,7 @@ async def main(a):
     import signal
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)   # kill -> clean stop
     pol = OnnxPolicy(a.policy)
-    ob = ObsBuilder(include_speed=pol.include_speed, forward_deg=a.forward_deg)
+    ob = ObsBuilder(include_speed=pol.include_speed, forward_deg=a.forward_deg, n_beams=pol.n_beams)
     guard = {"none": None, "stop": FrontGuard(), "recover": RecoveryGuard()}[a.guard]
     sectors = parse_sectors(a.ignore_sector)
     logdir = Path(a.logdir)
@@ -87,8 +87,23 @@ async def main(a):
     if not a.dry_run:
         from hub import Hub
         hub = Hub(log=lambda m: print(m, flush=True), response=a.ble_confirm)
-        await hub.connect()
-        await hub.start_program(timeout=a.ready_timeout)
+        try:
+            await hub.connect(scan_timeout=a.scan_timeout)
+        except RuntimeError as e:          # hub off or out of range: one line, the start-up service retries
+            lid.stop()
+            print(f"[hub] {e}", flush=True)
+            raise SystemExit(2)
+        if a.wait_button:
+            # T23 start-up service: nothing moves until someone presses the hub button. The program then
+            # starts (its Car() swings the steering to find its range), its telemetry begins, and we drive.
+            print("[hub] connected; press the hub button to drive (press it again to stop)", flush=True)
+            while not hub.n_data:
+                if not hub.client.is_connected:
+                    raise SystemExit("hub disconnected while waiting for the button")
+                await asyncio.sleep(0.1)
+            print("[hub] button pressed: driving", flush=True)
+        else:
+            await hub.start_program(timeout=a.ready_timeout)
         await hub.stop()
     odo, stall_check = Odometry(), StallCheck()
     stall_mem = StallMemory(forward_deg=a.forward_deg)
@@ -102,8 +117,11 @@ async def main(a):
     last_print = -1.0
     reason = "time up"
     try:
+        seen_running = False
         while time.monotonic() - t0 < a.seconds:
-            if hub and (hub.program_running is False or not hub.client.is_connected):
+            if hub and hub.program_running:
+                seen_running = True
+            if hub and ((seen_running and hub.program_running is False) or not hub.client.is_connected):
                 reason = "hub program ended (button) or BLE lost"
                 break
             got = await loop.run_in_executor(None, lid.wait, 0.3)
@@ -234,6 +252,9 @@ if __name__ == "__main__":
                     help="write commands with response (~78 ms each, blocks the loop); default without (3 ms; resent every scan)")
     ap.add_argument("--print-every", type=float, default=0.5)
     ap.add_argument("--save-scans", action="store_true")
+    ap.add_argument("--wait-button", action="store_true",
+                    help="T23: connect, then wait for the hub button instead of starting its program (start-up service)")
+    ap.add_argument("--scan-timeout", type=float, default=20.0, help="seconds to look for the hub")
     ap.add_argument("--no-turn", action="store_true", help="no turn-around at dead ends (pi/turnaround.py)")
     ap.add_argument("--no-stall", action="store_true",
                     help="no stall check (pi/stall.py: power on but wheels still for 0.6 s -> obstacle at the bumper)")
