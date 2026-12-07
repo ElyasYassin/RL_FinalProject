@@ -14,6 +14,7 @@ actions. Action: [steer, throttle] in [-1, 1].
 |---|---|---|
 | `ppo_t25_room` | T25: T21 trained 3M more steps on room-like courses (clutter, gates) on the calibrated car, lr 3e-5, final | chosen 2026-12-07, not yet driven; `results/t25/README.md` |
 | `ppo_t21_mix_cont` | T21: continued on the course mix train+narrow+hallway with carts and walkers, best, 2.2M steps | on the car since 2026-12-06 |
+| `ppo_t26_guard` | T26: `ppo_t25_room` trained 3M more steps with the guard penalty (1.5), lr 3e-5, final | spare, not on the Pi: better in tight corridors (57 vs 48 %), slower out of the photo spot (21 vs 9 s); `results/t26/README.md` |
 
 ## All models
 
@@ -41,7 +42,8 @@ actions. Action: [steer, throttle] in [-1, 1].
 | `ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_cont_lr0.0001` | T25 (Jason) | same, from T21, lr 1e-4 | no | 36 | 2.7M (best) | dff8669 |
 | `ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_cont_lr0.0001_final` | T25 (Jason) | same, from T21, lr 1e-4 | no | 36 | 3.0M (final) | dff8669 |
 | `ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates` | T25 (Jason) | same, from scratch | no | 36 | 5.0M (best) | dff8669 |
+| `ppo_t26_guard` | T26 (Jason) | all, calibrated car, train+narrow+tight+clutter+gates, guard penalty 1.5; from `ppo_t25_room`, lr 3e-5 | no | 36 | 3.0M (final) | 2a36690 |
 
 How they compare: T8 in `results/car_candidates.md`, `results/summary_*.csv` and the `eval` field of their
 `.json`; T19 in `results/t19/`; T21 in `results/t21/`; T22 in `results/t22/README.md`; T25 (with T8's
-`ppo_all_seed0_nospeed` and T21 alongside) in `results/t25/README.md`.
+`ppo_all_seed0_nospeed` and T21 alongside) in `results/t25/README.md`; T26 in `results/t26/README.md`.

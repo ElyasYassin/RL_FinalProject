@@ -1,0 +1,23 @@
+{
+  "name": "ppo_all_seed0_nospeed_margin3cm_real_train-narrow-tight-clutter-gates_gp1.5_cont_lr3e-05_t26",
+  "algo": "ppo",
+  "dr_mode": "all",
+  "seed": 0,
+  "include_speed": false,
+  "checkpoint": "final",
+  "training_steps": 3002368,
+  "train_commit": "2a36690",
+  "export_commit": "3b07910",
+  "n_beams": 36,
+  "sim_nominal": "real",
+  "obs_layout": "36 binned ranges / 3.0, last 3 actions [steer, throttle] oldest first",
+  "action": "[steer, throttle] in [-1, 1]; steer +1 = full left; throttle_pct = 30 + (a+1)/2*30",
+  "control_rate_hz": 10,
+  "format": "onnx",
+  "input": "obs",
+  "output": "action",
+  "obs_len": 42,
+  "action_len": 2,
+  "onnx_check_max_abs_err": 6.556510925292969e-07,
+  "size_bytes": 310762
+}
