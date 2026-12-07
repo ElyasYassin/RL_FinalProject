@@ -1,0 +1,16 @@
+policy,cell,car,episodes,success,collision,timeout,progress,speed
+ppo_all_seed0_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,tight:0-0:0,real,100,0.5,0.5,0.0,0.729,0.322
+ppo_all_seed0_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,narrow:0-0:0,real,100,0.71,0.29,0.0,0.85,0.323
+ppo_all_seed0_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,train:0-0:0,real,100,0.71,0.29,0.0,0.847,0.333
+ppo_all_seed0_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,real_a:0-0:0,real,100,1.0,0.0,0.0,0.972,0.333
+ppo_all_seed0_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,real_b:0-0:0,real,100,1.0,0.0,0.0,0.961,0.337
+ppo_all_seed1_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,tight:0-0:0,real,100,0.38,0.62,0.0,0.649,0.298
+ppo_all_seed1_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,narrow:0-0:0,real,100,0.74,0.26,0.0,0.888,0.302
+ppo_all_seed1_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,train:0-0:0,real,100,0.7,0.3,0.0,0.821,0.315
+ppo_all_seed1_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,real_a:0-0:0,real,100,0.16,0.84,0.0,0.8,0.296
+ppo_all_seed1_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,real_b:0-0:0,real,100,1.0,0.0,0.0,0.962,0.329
+ppo_all_seed2_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,tight:0-0:0,real,100,0.38,0.62,0.0,0.699,0.314
+ppo_all_seed2_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,narrow:0-0:0,real,100,0.85,0.15,0.0,0.919,0.32
+ppo_all_seed2_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,train:0-0:0,real,100,0.79,0.21,0.0,0.886,0.329
+ppo_all_seed2_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,real_a:0-0:0,real,100,1.0,0.0,0.0,0.972,0.328
+ppo_all_seed2_nospeed_carts_margin3cm_walkers_real_train-narrow-hallway-tight_cont,real_b:0-0:0,real,100,0.24,0.76,0.0,0.889,0.335

@@ -57,15 +57,29 @@ Reading:
 - Not like for like: these three see their speed and never met carts or walkers; T8 and T21 are
   no-speed models and T21 trained with carts and walkers.
 
-## Round 2: continued from T21 (running)
+## Round 2: continued from T21 (trained; it got worse)
 
-Same calibrated car, 36 slices and no speed (the T21 model's observation, so nothing changes on the car),
-with T21's carts and walkers, plus the `tight` course:
+Commit fe17187. Same calibrated car, 36 slices and no speed (the T21 model's observation), T21's carts and
+walkers, plus the `tight` course:
 
-    python scripts/train_policy.py --dr all --no-speed --movers 0 2 --walkers 0 2 --collision-margin 0.03 \
-        --nominal real --course train+narrow+hallway+tight --init runs/_init_t21/best.zip \
-        --seed S --vec subproc --val-episodes 50          # S = 0, 1, 2
+    python scripts/train_policy.py --dr all --no-speed --movers 0 2 --walkers 0 2 --collision-margin 0.03         --nominal real --course train+narrow+hallway+tight --init runs/_init_t21/best.zip         --seed S --vec subproc --val-episodes 50          # S = 0, 1, 2; 3M steps each, about 2015 s
 
 `runs/_init_t21/best.zip` is a copy of the T21 run's best checkpoint
 (`ppo_all_seed0_nospeed_carts_margin3cm_walkers_train-narrow-hallway_cont`, 2.2M steps, commit 02c87ab).
-Results to follow.
+
+Validation success (50 episodes on that mix, carts and walkers on): 28 % at step 0 (T21 as it is), then
+down in all three seeds, at 3M steps 10 %, 8 % and 16 %; every run's best checkpoint is its step 0,
+that is T21 itself. Held-out test of the final checkpoints (replay only; same cells, episodes and seeds
+as above; CSV `t22_cont_final_heldout_real_car.csv`):
+
+| policy | tight | narrow | train | real_a | real_b |
+|---|---|---|---|---|---|
+| T21 (start of the round) | 56 % | 82 % | 82 % | 100 % | 100 % |
+| continued, seed 0, final | 50 % | 71 % | 71 % | 100 % | 100 % |
+| continued, seed 1, final | 38 % | 74 % | 70 % | 16 % | 100 % |
+| continued, seed 2, final | 38 % | 85 % | 79 % | 100 % | 24 % |
+
+Nothing from T22 beats T21; T21 (`ppo_t21_mix_cont`) stays on the car. Not found out why the continued
+round lost ground here when T21's own continued round gained; candidates: the reward normalization
+starting afresh, and carts or walkers in the 0.55-0.75 m `tight` corridors making many episodes
+impossible. Not tested.
