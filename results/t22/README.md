@@ -59,10 +59,13 @@ Reading:
 
 ## Round 2: continued from T21 (trained; it got worse)
 
-Commit fe17187. Same calibrated car, 36 slices and no speed (the T21 model's observation), T21's carts and
+Commit f8e4ca0 (the runs record "f8e4ca0-dirty": only the eval script, committed later in fe17187, was
+changed then). Same calibrated car, 36 slices and no speed (the T21 model's observation), T21's carts and
 walkers, plus the `tight` course:
 
-    python scripts/train_policy.py --dr all --no-speed --movers 0 2 --walkers 0 2 --collision-margin 0.03         --nominal real --course train+narrow+hallway+tight --init runs/_init_t21/best.zip         --seed S --vec subproc --val-episodes 50          # S = 0, 1, 2; 3M steps each, about 2015 s
+    python scripts/train_policy.py --dr all --no-speed --movers 0 2 --walkers 0 2 --collision-margin 0.03 \
+        --nominal real --course train+narrow+hallway+tight --init runs/_init_t21/best.zip \
+        --seed S --vec subproc --val-episodes 50          # S = 0, 1, 2; 3M steps each, about 2015 s
 
 `runs/_init_t21/best.zip` is a copy of the T21 run's best checkpoint
 (`ppo_all_seed0_nospeed_carts_margin3cm_walkers_train-narrow-hallway_cont`, 2.2M steps, commit 02c87ab).
