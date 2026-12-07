@@ -17,3 +17,6 @@ isaac/assets/textures/floor_*.png
 isaac/assets/scene_*.usda
 isaac/assets/track_*.usd
 isaac/exports/scene_*.usdz
+
+# drive maps copied from the Pi (push_to_pi.py --get-maps)
+maps/

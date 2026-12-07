@@ -5,6 +5,7 @@ Runs on the PC.
     python pi/push_to_pi.py                           # code only; keeps the current policy
     python pi/push_to_pi.py --install                 # first time: also install and enable the start-up service
     python pi/push_to_pi.py --stop | --start | --status   # the service (stop it to run car_loop.py by hand)
+    python pi/push_to_pi.py --get-maps [N]            # copy the N newest drive maps (default 3) to maps/ here
     ... --no-restart                                  # copy only; a drive in progress goes on (new code from the one after)
     ... --host <address>                              # the Pi's address, if it is not found by itself
 
@@ -49,6 +50,8 @@ def main():
     g.add_argument("--stop", action="store_true")
     g.add_argument("--start", action="store_true")
     g.add_argument("--status", action="store_true")
+    g.add_argument("--get-maps", type=int, nargs="?", const=3, default=None, metavar="N",
+                   help="copy the N newest maps (logs/*_map.png, default 3) from the Pi to maps/")
     ap.add_argument("--no-restart", action="store_true",
                     help="copy only, a drive in progress goes on; car_loop.py loads the code when it starts, so the "
                          "drive after the one waiting or running now uses it")
@@ -91,6 +94,21 @@ def main():
     if a.status:
         print(run("systemctl is-active legocar; systemctl is-enabled legocar; cat ~/legocar_rl/policies/current.txt; "
                   "tail -5 $(ls -t ~/legocar_rl/logs/autodrive_*.log 2>/dev/null | head -1) 2>/dev/null")[1])
+    if a.get_maps:
+        code, out = run(f"ls -t {base}/logs/*_map.png 2>/dev/null | head -{int(a.get_maps)}")
+        names = [ln.strip() for ln in out.splitlines() if ln.strip().endswith(".png")]
+        dest = ROOT / "maps"
+        dest.mkdir(exist_ok=True)
+        sftp = c.open_sftp()
+        for f in names:
+            local = dest / Path(f).name
+            sftp.get(f, str(local))
+            print("map:", local)
+        sftp.close()
+        if not names:
+            print("no maps on the Pi yet (drives since the --map change make them)")
+        c.close()
+        return
     if a.stop or a.start or a.status:
         c.close()
         return

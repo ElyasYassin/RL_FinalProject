@@ -143,6 +143,27 @@ re-plug it, or switch the Pi on). The Pi gets 192.168.2.x; `ping <Pi_USER>.local
 `cat /private/var/db/dhcpd_leases` shows which one. Not tried on a Mac yet (on Windows, Internet Connection
 Sharing does the same: the Pi was at 192.168.137.49).
 
+## Map of the room while driving (T27)
+
+`car_loop.py --map` (the start-up service passes it) builds a map during every drive: `logs/<run>_map.png`
+on the Pi, rewritten every 5 s and once more at the end (white free, black occupied, grey unknown, red the
+car's path, blue where it is now), plus `<run>_map.npz` (the grid and the poses). Copy the newest to the PC:
+`python pi/push_to_pi.py --host <Pi> --get-maps` (to `maps/`, git-ignored). From a saved drive:
+`python pi/mapper.py logs/<run>.npz`.
+
+How (`pi/mapper.py`): the car's odometry (rear motor speed and hub heading) gives a first guess of where the
+car is; each scan is then matched against the map built so far (+-9 cm and +-6 deg around the guess, then
+finer), and the map is updated (3 cm cells, free along each ray up to 4 m, occupied at its end; returns
+under 12 cm or over 6 m left out). It runs in its own process at nice 19, started fresh (spawn), and
+car_loop.py only hands it each scan without waiting: if it is busy, scans in between are dropped.
+
+Load, measured on the PC (not on the Pi yet), with 4 training runs on the same machine: 6 ms per scan; the
+Pi 4 is about 10x slower (the guard: 1.1 ms on the PC, 10-11 ms on the Pi), so about 60 ms per scan on one of
+its 4 cores, inside the 100 ms between scans. Handing over a scan: 0.06 ms on average (max 1.9). car_loop.py
+dry run on a replayed drive, scan to command: 21 ms with the map, 24 ms without (no difference). Tried on the
+two saved drives with scans (`data/real_runs/20261206_192123_*`, `20261206_214558_*`): walls come out as
+single lines, no doubling. Not yet run on the car.
+
 ## On the floor (2026-12-06, data/real_runs/)
 
 - Three policy runs (`car_loop.py`, `ppo_all_seed0_nospeed`, guard `recover`), 8-20 s each, about 5 m in

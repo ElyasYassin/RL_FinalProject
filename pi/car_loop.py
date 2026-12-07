@@ -14,7 +14,9 @@ legocar/guard.py, the same code the 2D and Isaac evaluations ran. Safety:
 - any exception, Ctrl-C, or the end of --seconds -> stop and straighten (twice), then disconnect;
 - --max-throttle caps the policy's 30-60 % (default 60, i.e. no cap).
 Writes logs/<time>_<policy>.npz (per step: time, raw action, command sent, guard state, path distance,
-hub telemetry) and, with --save-scans, every raw scan too (data/ material for T4).
+hub telemetry) and, with --save-scans, every raw scan too (data/ material for T4). With --map, a map of the
+room is built at the same time in its own low-priority process (pi/mapper.py): logs/<time>_<policy>_map.png,
+rewritten every 5 s; the loop never waits for it.
 
 FORWARD_DEG = 0 measured on this build (T4, data/lidar_forward/): forward is raw 0, left raw 270. A part of
 the car shows up 5-7 cm away at raw 126-140 (behind the lidar, right): --ignore-sector 120-142 hides it.
@@ -78,6 +80,13 @@ async def main(a):
     stamp = time.strftime("%Y%m%d_%H%M%S")
     name = f"{stamp}_{Path(a.policy).stem}_{a.guard}" + ("_dry" if a.dry_run else "")
 
+    live_map = None
+    if a.map:
+        try:
+            from mapper import LiveMap
+            live_map = LiveMap(logdir / f"{name}_map", a.forward_deg)
+        except Exception as e:              # no map is no reason not to drive
+            print(f"[map] not started: {e!r}", flush=True)
     lid = Lidar(a.port).start()
     loop = asyncio.get_running_loop()
     if not await loop.run_in_executor(None, lid.wait, 3.0):
@@ -143,6 +152,7 @@ async def main(a):
             t_last_scan = now
             t_scan, raw_pts, r_pts = lid.latest()
             r_pts = mask(raw_pts, r_pts, sectors, a.min_range)
+            map_scan = (raw_pts, r_pts)              # before any remembered stall points are added
             stalled = 0
             if use_stall:
                 odo.update(now, hub.speed_mps, hub.extra.get("heading_deg", np.nan))
@@ -166,6 +176,9 @@ async def main(a):
                 pd, pr = stall_mem.raw_points(odo, now)
                 if len(pd):
                     raw_pts, r_pts = np.r_[raw_pts, pd], np.r_[r_pts, pr]
+            if live_map is not None:                 # the odometry is up to date here; put() never blocks
+                odo_now = (odo.x, odo.y, odo.yaw) if use_stall else (np.nan, np.nan, np.nan)
+                live_map.put(now - t0, odo_now, *map_scan)
             raw_deg, r = resample(raw_pts, r_pts)
             speed = hub.speed_mps if (hub and pol.include_speed) else (0.0 if pol.include_speed else None)
             obs = ob.build(raw_deg, r, speed)
@@ -218,6 +231,9 @@ async def main(a):
         if hub:
             await hub.close()
         lid.stop()
+        if live_map is not None:
+            live_map.close()                    # the mapper writes the final map (up to 15 s)
+            print(f"[map] {logdir / name}_map.png ({live_map.dropped} scans left out while it was busy)", flush=True)
         cols = ["t", "act_steer", "act_throttle", "cmd_steer", "cmd_throttle_pct", "guard_state", "d_path",
                 "hub_motor_dps", "hub_steer_deg", "scan_to_cmd_ms"] + ["hub_" + k for k in EXTRA_COLS] + ["stall", "odo_x", "odo_y", "odo_yaw", "hit_x_lidar", "hit_y_lidar"]
         arr = np.array(rows, dtype=np.float64).reshape(-1, len(cols))
@@ -261,6 +277,7 @@ if __name__ == "__main__":
                     help="write commands with response (~78 ms each, blocks the loop); default without (3 ms; resent every scan)")
     ap.add_argument("--print-every", type=float, default=0.5)
     ap.add_argument("--save-scans", action="store_true")
+    ap.add_argument("--map", action="store_true", help="build a map of the room while driving (pi/mapper.py)")
     ap.add_argument("--wait-button", action="store_true",
                     help="T23: connect, then wait for the hub button instead of starting its program (start-up service)")
     ap.add_argument("--scan-timeout", type=float, default=20.0, help="seconds to look for the hub")
