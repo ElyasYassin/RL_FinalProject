@@ -106,3 +106,22 @@ Best checkpoints by a room score (gap/27 + photo/20 - 0.1 x stops - 0.01 x media
 | gp 1.5 seed 1, 250k | 24/27 | 1.8 | 0.8 | 20/20 | 10 | 0.00 | 1.61 |
 | gp 3 seed 1, 3000k | 21/27 | 1.9 | 1.4 | 20/20 | 9 | 0.15 | 1.49 |
 | gp 3 seed 1, 1750k | 26/27 | 1.1 | 0.4 | 18/20 | 31 | 1.10 | 1.45 |
+
+Held-out success in % for those five, the four best-by-validation models and one more checkpoint
+(`r2_heldout_real_car.csv`):
+
+| model | tight | narrow | train | real_a | real_b | clutter | gates | mean |
+|---|---|---|---|---|---|---|---|---|
+| gp 3 seed 1, 250k | 52 | 80 | 84 | 100 | 100 | 59 | 49 | 74.9 |
+| gp 1.5 seed 2, 500k | 49 | 80 | 84 | 100 | 100 | 60 | 54 | 75.3 |
+| gp 1.5 seed 1, 250k | 48 | 81 | 83 | 100 | 100 | 59 | 51 | 74.6 |
+| gp 3 seed 1, 3000k | 53 | 83 | 81 | 100 | 100 | 53 | 61 | 75.9 |
+| gp 3 seed 1, 1750k | 53 | 86 | 84 | 100 | 100 | 54 | 57 | 76.3 |
+| gp 1.5 seed 2, 2250k | 51 | 81 | 82 | 100 | 100 | 57 | 48 | 74.1 |
+| gp 3 seed 0, best (3.0M) | 57 | 83 | 80 | 100 | 100 | 59 | 57 | 76.6 |
+| gp 1.5 seed 1, best (2.7M) | 55 | 85 | 89 | 100 | 100 | 52 | 58 | 77.0 |
+| gp 3 seed 1, best | 56 | 83 | 79 | 100 | 100 | 57 | 58 | 76.1 |
+| gp 1.5 seed 2, best | 53 | 81 | 80 | 100 | 100 | 61 | 55 | 75.7 |
+
+All within about +-2 of T25's 74.7. The best-by-validation models are 1-2 points higher on the held-out
+courses but worse in the room scenes; the best room checkpoints are level with T25 on the held-out courses.
