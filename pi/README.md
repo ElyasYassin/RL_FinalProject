@@ -129,6 +129,19 @@ to stop the program, wait 15 s, and press again. Logs: `logs/autodrive_<date>.lo
 Back to an earlier model: the same command with that `.onnx` (T21, the one on the car since 2026-12-06:
 `policies/ppo_t21_mix_cont.onnx` here). Models already on the Pi stay in its `policies/` folder.
 
+### From a Mac
+
+One-time setup: clone the repo and check out `jason/T5-pi-loop`; `python3 -m venv ~/venvs/legocar` and
+`~/venvs/legocar/bin/pip install paramiko`; copy the `.env` (Pi_USER, Pi_Password) from the PC into the repo
+folder (it is git-ignored, so the clone does not have it). macOS resolves `.local` names, so `<Pi_USER>.local`
+usually works as the address. Then the same commands with `~/venvs/legocar/bin/python pi/push_to_pi.py ...`.
+
+Over an Ethernet cable (the Pi's `eth0` asks for an address by DHCP): System Settings > General > Sharing >
+Internet Sharing > (i): share from Wi-Fi to the Ethernet adapter, turn it on, then plug in the cable (or
+re-plug it, or switch the Pi on). The Pi gets 192.168.2.x; `ping <Pi_USER>.local` or
+`cat /private/var/db/dhcpd_leases` shows which one. Not tried on a Mac yet (on Windows, Internet Connection
+Sharing does the same: the Pi was at 192.168.137.49).
+
 ## On the floor (2026-12-06, data/real_runs/)
 
 - Three policy runs (`car_loop.py`, `ppo_all_seed0_nospeed`, guard `recover`), 8-20 s each, about 5 m in
